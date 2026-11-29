@@ -1321,7 +1321,7 @@ async function buildWeek(planDays){const w=W(),cap=S.settings.unitsPerDay;tidyVi
   const FRI=4,MW=[0,2],TT=[1,3],friFlex=S.settings.fridayFlex!==false;
   const dayLoad=d=>unitsOf(visits.filter(v=>v.day===d));
   const othersOf=v=>visits.filter(x=>x.pid===v.pid&&x!==v&&x.day!=null).map(x=>x.day);
-  const okDay=(v,d)=>{if(!open.includes(d))return false;const p=P(v.pid);if(p.avoidDays.includes(d))return false;if(d<((w.earliest||{})[v.pid]||0))return false;if(dayLoad(d)+v.units>cap)return false;if(S.settings.spaceVisits!==false&&othersOf(v).some(x=>Math.abs(x-d)===1))return false;return !othersOf(v).includes(d)};
+  const okDay=(v,d)=>{if(!open.includes(d))return false;const p=P(v.pid);if(cantDay(p,d,w))return false;if(d<((w.earliest||{})[v.pid]||0))return false;if(dayLoad(d)+v.units>cap)return false;if(S.settings.spaceVisits!==false&&othersOf(v).some(x=>Math.abs(x-d)===1))return false;return !othersOf(v).includes(d)};
   const cent=d=>centroid(visits.filter(v=>v.day===d).map(v=>P(v.pid)));
   const unassigned=p=>visits.filter(v=>v.pid===p.id&&!v.fixed&&v.day==null).sort((a,b)=>a.k-b.k);
   // 1) usual days ("does these days") first
@@ -1377,7 +1377,7 @@ async function buildWeek(planDays){const w=W(),cap=S.settings.unitsPerDay;tidyVi
   const clusterPass=()=>{const t0=Date.now();const cache={};const dc=(d,L)=>{const k=d+':'+L.map(v=>v.id).sort().join(',');if(!(k in cache)){const o=quickOrder(d,L,w);const sm=simulate(d,o,w);cache[k]=sm.cost+sm.late*1000+sm.split*500}return cache[k]};
    const pairOf=d=>MW.includes(d)?MW:TT.includes(d)?TT:null;
    const movable=v=>!v.fixed&&!v.picked&&!kept.includes(v)&&v.day!=null&&planDays.includes(v.day)&&!v.pinned;
-   const canOn=(v,t)=>!v.picked&&adjOK(v,t,visits)&&!P(v.pid).avoidDays.includes(t)&&t>=((w.earliest||{})[v.pid]||0)&&!(P(v.pid).usualDays||[]).length&&!visits.some(x=>x.pid===v.pid&&x!==v&&x.day===t);
+   const canOn=(v,t)=>!v.picked&&adjOK(v,t,visits)&&!cantDay(P(v.pid),t,w)&&t>=((w.earliest||{})[v.pid]||0)&&!(P(v.pid).usualDays||[]).length&&!visits.some(x=>x.pid===v.pid&&x!==v&&x.day===t);
    const bSpread=()=>{const by={};visits.forEach(v=>{if(v.day==null)return;const k=bkOf(P(v.pid));if(!k)return;(by[k]=by[k]||{days:new Set(),one:new Set(),mf:0}).days.add(v.day);if(P(v.pid).freq===1)by[k].one.add(v.day);by[k].mf=Math.max(by[k].mf,P(v.pid).freq)});
      return Object.values(by).reduce((q,b)=>q+Math.max(0,b.days.size-b.mf)*3000+Math.max(0,b.one.size-1)*3000,0)};
    for(let it=0;it<4&&Date.now()-t0<6000;it++){let imp=false;
@@ -1408,9 +1408,9 @@ async function buildWeek(planDays){const w=W(),cap=S.settings.unitsPerDay;tidyVi
       let best=null;for(const v of mov){const rr=lateOf(d,r.o.filter(x=>x!==v));const bk=bkOf(P(v.pid));const mate=bk&&r.o.some(x=>x!==v&&x.pid!==v.pid&&bkOf(P(x.pid))===bk);const sc=rr.s.late*1000+rr.s.split*500+rr.s.cost+(mate?8000:0);if(!best||sc<best.sc)best={v,sc}}
       const v=best.v;v.day=null;const p=P(v.pid);
       for(const t of [FRI,...planDays].filter((x,i,a)=>a.indexOf(x)===i&&x!==d&&planDays.includes(x))){
-        if(!adjOK(v,t)||p.avoidDays.includes(t)||t<((w.earliest||{})[v.pid]||0)||w.visits.some(x=>x.pid===v.pid&&x!==v&&x.day===t))continue;const L=dayVisits(t,w);if(unitsOf(L)+v.units>cap)continue;
+        if(!adjOK(v,t)||cantDay(p,t,w)||t<((w.earliest||{})[v.pid]||0)||w.visits.some(x=>x.pid===v.pid&&x!==v&&x.day===t))continue;const L=dayVisits(t,w);if(unitsOf(L)+v.units>cap)continue;
         const rr=lateOf(t,L.concat(v));if(rr.s.late>0||rr.s.split)continue;v.day=t;rr.o.forEach((x,i)=>x.order=i);break}
-      if(v.day==null&&r.s.late>0){for(const t of planDays.filter(x=>x!==d)){if(!adjOK(v,t)||p.avoidDays.includes(t)||t<((w.earliest||{})[v.pid]||0)||w.visits.some(x=>x.pid===v.pid&&x!==v&&x.day===t))continue;const L=dayVisits(t,w);if(unitsOf(L)+v.units>cap)continue;const rr=lateOf(t,L.concat(v));if(rr.s.late>0)continue;v.day=t;rr.o.forEach((x,i)=>x.order=i);break}}
+      if(v.day==null&&r.s.late>0){for(const t of planDays.filter(x=>x!==d)){if(!adjOK(v,t)||cantDay(p,t,w)||t<((w.earliest||{})[v.pid]||0)||w.visits.some(x=>x.pid===v.pid&&x!==v&&x.day===t))continue;const L=dayVisits(t,w);if(unitsOf(L)+v.units>cap)continue;const rr=lateOf(t,L.concat(v));if(rr.s.late>0)continue;v.day=t;rr.o.forEach((x,i)=>x.order=i);break}}
       if(v.day==null&&!r.s.late){v.day=d;break} // a split building alone never drops a visit
       r=lateOf(d,dayVisits(d,w))}
     r.o.forEach((x,i)=>x.order=i)}
@@ -1420,19 +1420,22 @@ async function buildWeek(planDays){const w=W(),cap=S.settings.unitsPerDay;tidyVi
   toast((un?`Built, but ${un} visit(s) didn't fit`:`${planDays.map(d=>DAYS[d]).join(' & ')} planned ✓`)+(ok?' · real drive times':' · estimated drive times (offline)'));
   if(missing.length)setTimeout(()=>toast(`${missing.length} patient(s) skipped: address not on map yet`),2700)}
 
-function okDayNoCap(v,d,visits){const p=P(v.pid);if(p.avoidDays.includes(d))return false;const o=visits.filter(x=>x.pid===v.pid&&x!==v).map(x=>x.day);return o.every(x=>x==null||Math.abs(x-d)>=2||(o.length>1&&x!==d))}
+// can't do this day: the profile's "never on" days, plus this week's one-off days (w.notDays)
+function cantWhy(p,d,w){w=w||W();return (p.avoidDays||[]).includes(d)?`can't do ${DAYW_NAME[d]}s`:`can't do ${DAYW_NAME[d]} this week`}
+function cantDay(p,d,w){if(!p)return false;w=w||W();return (p.avoidDays||[]).includes(d)||(((w.notDays||{})[p.id])||[]).includes(d)}
+function okDayNoCap(v,d,visits){const p=P(v.pid);if(cantDay(p,d))return false;const o=visits.filter(x=>x.pid===v.pid&&x!==v).map(x=>x.day);return o.every(x=>x==null||Math.abs(x-d)>=2||(o.length>1&&x!==d))}
 function reoptimize(d){const w=W();const o=bestOrder(d,dayVisits(d,w),w);o.forEach((v,i)=>v.order=i);w.locked[d]=false;save();render()}
 function moveVisit(vid,toDay,toIndex){const w=W();const v=w.visits.find(x=>x.id===vid);if(!v)return;if(v.pinned&&toDay!==v.day){v.pinned=false;delete v.pinTime;toast('Booked time removed since it moved days')}const from=v.day;v.day=toDay;
   if(toDay==null){save();render();return}
   const list=dayVisits(toDay,w).filter(x=>x!==v);if(toIndex==null){list.push(v);const o=bestOrder(toDay,list,w);o.forEach((x,i)=>x.order=i)}else{list.splice(toIndex,0,v);if(simulate(toDay,list,w).conflict){const o=bestOrder(toDay,list,w);o.forEach((x,i)=>x.order=i);toast('Booked times stay put, so the order was adjusted around them')}else{list.forEach((x,i)=>x.order=i);w.locked[toDay]=true}}
   if(from!=null&&from!==toDay){dayVisits(from,w).forEach((x,i)=>x.order=i);const lm=learnMove(v.pid,toDay);if(lm)setTimeout(()=>toast(lm.trim()),300)}
-  v.status='pending';save();render()}
+  v.status='pending';save();render();if(toDay!=null&&cantDay(P(v.pid),toDay,w))setTimeout(()=>toast(`Heads up: ${P(v.pid).name} ${cantWhy(P(v.pid),toDay,w)}`),400)}
 
 // reroute options for a visit given a preference
 function rerouteOptions(vid,pref){const w=W(),cap=S.settings.unitsPerDay;const v=w.visits.find(x=>x.id===vid);const p=P(v.pid);const opts=[];
   const avail=[0,1,2,3,4].filter(d=>!w.daysOff[d]);
   const baseDay=v.day!=null?simulate(v.day,dayVisits(v.day,w),w):null;
-  for(const d of avail){if(pref==='notday'&&d===v.day)continue;if(p.avoidDays.includes(d))continue;
+  for(const d of avail){if(pref==='notday'&&d===v.day)continue;if(cantDay(p,d,w))continue;
     const others=w.visits.filter(x=>x.pid===v.pid&&x!==v).map(x=>x.day);if(others.includes(d))continue;
     const list=dayVisits(d,w).filter(x=>x!==v);if(unitsOf(list)+v.units>cap)continue;
     const before=simulate(d,list,w);
@@ -1464,7 +1467,7 @@ function render0(){const sameTab=render._tab===UI.tab;render._tab=UI.tab;const k
 function renderInner(){if(isPhone()&&UI.tab==='checkin')UI.tab='week';document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===UI.tab));
   const d0=dayDate(0),d4=dayDate(4);document.getElementById('wkLabel').textContent=`Week of ${fmtDate(d0)} – ${fmtDate(d4)}`;
   const m=document.getElementById('main');if(map){try{map.eachLayer(l=>{try{map.removeLayer(l)}catch(e){}});map.off();map.remove()}catch(e){}map=null}
-  ({week:renderWeek,checkin:renderCheckin,patients:renderPatients,calls:renderCalls,route:renderRoute,settings:renderSettings})[UI.tab](m)}
+  ({week:renderWeek,checkin:renderCheckin,patients:renderPatients,calls:renderCalls,route:renderRoute,settings:renderSettings})[UI.tab](m);m.querySelectorAll('textarea.autogrow').forEach(growTA)}
 
 function isBooked(v){return v.pinSrc?v.pinSrc==='booked':v.status==='confirmed'}
 function prefPills(p,v){let s='';if(v&&v.kind==='eval')s+=`<span class="pill eval">EVAL${onlyFirst(p)?' ONLY':''} · 2u</span>`;if(v&&v.kind==='soc')s+='<span class="pill eval">SOC · 2u</span>';if(v&&v.pinned){const real=isBooked(v);s+=`<a href="#" title="${real?'Booked with the patient':'Put here for now, not booked'}. Tap to let the planner pick the time" onclick="event.stopPropagation();if(confirm('Let the planner pick ${esc(p.name)}\'s time instead of ${v.pinTime?m2t(t2m(v.pinTime)):'this time'}?'))clearVisitTime('${v.id}');return false" class="pill fx" style="text-decoration:none">${real?'📌 booked':'⏰ for now'}</a>`}if(p.freq>1)s+=`<span class="pill x2">${p.freq}×</span>`;
@@ -1492,7 +1495,7 @@ function renderWeek(m){const w=W();const home=S.settings.home;tidyVisits(w);fixE
   const ph=isPhone();if(ph&&UI.selDay==null&&!UI.phoneAll&&w.built)UI.selDay=routeDayDefault();
   if(ph){h+=`<div class="chips" style="flex-wrap:nowrap;overflow-x:auto;gap:5px">${[0,1,2,3,4].map(d=>{const on=UI.selDay===d;return `<span class="chip ${on?'on':''}" style="flex:1;text-align:center;padding:7px 4px;white-space:nowrap;${on?'background:'+DAYCOL[d]:'color:'+DAYCOL[d]}" onclick="UI.selDay=${d};UI.phoneAll=false;render()">${DAYS[d]}<br><span style="font-weight:600;font-size:12px">${dayDate(d).getDate()}${w.daysOff[d]?' off':''}</span></span>`}).join('')}<span class="chip ${UI.selDay==null?'on':''}" style="text-align:center;padding:7px 8px;${UI.selDay==null?'background:#1f2a2e':''}" onclick="UI.selDay=null;UI.phoneAll=true;render()">All<br><span style="font-size:12px">week</span></span></div>`;
     h+=issuePanel(w);
-    h+=UI.selDay!=null?`<div class="side" id="side" style="margin-bottom:10px"></div>`:`<div class="m" style="margin-bottom:4px">Swipe sideways to see each day.</div><div class="board" id="board"></div>`;
+    h+=UI.selDay!=null?`<div class="side" id="side" style="margin-bottom:10px"></div>`:`${selBar()}<div class="board" id="board"></div>`;
     h+=`<div class="sec" style="margin-top:18px">Map & more tools</div>`}
   h+=`<div class="chips">${ph?'':`<span class="chip ${UI.selDay==null?'on':''}" style="${UI.selDay==null?'background:#1f2a2e':''}" onclick="UI.selDay=null;render()">All days</span>`}`;
   if(!ph)for(let d=0;d<5;d++){const on=UI.selDay===d;const vs=dayVisits(d,w);const area=areaName(vs);
@@ -1502,7 +1505,7 @@ function renderWeek(m){const w=W();const home=S.settings.home;tidyVisits(w);fixE
   h+=`<span style="flex:1"></span><button class="p" onclick="UI.talkOpen=!UI.talkOpen;render()">🎤 Talk through changes</button> ${isPhone()?'':'<button onclick="sendToPhone()">📲 Send to phone</button>'} ${w.built?`<button onclick="if(confirm('Rebuild the whole week? Manual changes will be replaced.')){buildWeek().then(render)}">⚡ Rebuild week</button>`:''}</div>`;
   if(!ph&&UI.airdropHelp)h+=syncBar();
   h+=reviewPanel();if(!ph)h+=issuePanel(w);if(UI.talkOpen)h+=talkPanel();
-  if(ph)h+=`<div id="map"></div>${UI.selDay!=null?`<div class="sec" style="margin-top:14px">Move visits between days</div>${selBar()}<div class="board" id="board"></div>`:selBar()}`;
+  if(ph)h+=`<div id="map"></div>${UI.selDay!=null?`<div class="sec" style="margin-top:14px">Move visits between days</div>${selBar()}<div class="board" id="board"></div>`:''}`;
   else h+=`<div class="layout"><div id="map"></div>${UI.selDay!=null?`<div class="side" id="side"></div>`:''}</div>${selBar()}<div class="board" id="board"></div>`;
   const un=w.visits.filter(v=>v.day==null);
   if(un.length)h+=`<div class="panel" style="margin-top:10px"><b>Didn't fit (${un.length})</b> <span class="m">${isPhone()?'tap ☑ Select several above, tick, then ⬇ Move here':'drag onto a day'}</span><div class="row" style="flex-wrap:wrap;margin-top:6px">${un.map(v=>`<div class="card drag" draggable="true" data-vid="${v.id}">${UI.selMode?`<input type="checkbox" style="width:auto;margin-right:6px" ${(UI.sel||[]).includes(v.id)?'checked':''} onclick="UI.sel=UI.sel||[];UI.sel=this.checked?UI.sel.concat('${v.id}'):UI.sel.filter(x=>x!=='${v.id}');render()">`:''}${esc(P(v.pid).name)}${prefPills(P(v.pid),v)}</div>`).join('')}</div></div>`;
@@ -1575,7 +1578,7 @@ function selBar(){const n=(UI.sel||[]).length;return `<div class="row" style="ga
   ${UI.selMode?`<span class="m">${n?`${n} selected. Tap <b>⬇ Move here</b> on a day to move them all together.`:'Tick the people you want to move together.'}</span>${n?'<button onclick="UI.sel=[];render()">Clear</button>':''}`:(isPhone()?'<span class="m">To move visits: tap ☑ Select several, tick them, then tap ⬇ Move here on a day. Swipe the days sideways.</span>':'<span class="m">Drag a visit to move it, or select several to move a whole group.</span>')}</div>`}
 function moveGroup(d){const w=W();const ids=UI.sel||[];const moved=[],skipped=[];const from=new Set();
   ids.forEach(id=>{const v=w.visits.find(x=>x.id===id);if(!v)return;const p=P(v.pid);if(v.day===d)return;
-    const why=w.daysOff[d]?'day off':p.avoidDays.includes(d)?`can't do ${DAYS[d]}`:w.visits.some(x=>x.pid===v.pid&&x!==v&&x.day===d)?`already on ${DAYS[d]}`:!adjOK(v,d)?'would be two days in a row':d<((w.earliest||{})[v.pid]||0)?'not before '+DAYS[(w.earliest||{})[v.pid]]:null;
+    const why=w.daysOff[d]?'day off':cantDay(p,d,w)?cantWhy(p,d,w):w.visits.some(x=>x.pid===v.pid&&x!==v&&x.day===d)?`already on ${DAYS[d]}`:!adjOK(v,d)?'would be two days in a row':d<((w.earliest||{})[v.pid]||0)?'not before '+DAYS[(w.earliest||{})[v.pid]]:null;
     if(why){skipped.push(p.name+' ('+why+')');return}
     if(v.day!=null)from.add(v.day);logEdit(v,'move',v.day,d);v.day=d;if(v.pinned&&!isBooked(v)){v.pinned=false;delete v.pinTime;delete v.pinSrc}else if(v.pinned){v.pinned=false;delete v.pinTime;delete v.pinSrc;v.status='pending'}else v.status='pending';moved.push(p.name);learnMove(v.pid,d)});
   [...from,d].forEach(x=>{w.locked[x]=false;const o=bestOrder(x,dayVisits(x,w),w);o.forEach((v,i)=>v.order=i)});w.planned[d]=true;
@@ -1690,7 +1693,7 @@ function renderCheckin(m){const w=W();if(w.bible==null)w.bible=null;const bd=bib
         <button style="padding:2px 8px;font-size:12px" onclick="UI.brOpen=UI.brOpen==='${b.key}'?null:'${b.key}';render()">＋ Blackout time</button></div>`;
       if(UI.brOpen===b.key)h+=`<div class="row" style="flex-wrap:wrap;margin:0 0 8px 26px"><input id="brL" placeholder="e.g. Lunch" style="width:110px">${tsel('brS',11)}<span class="m">to</span>${tsel('brE',12)}<button class="p" onclick="addBRule('${b.key}')">＋</button></div>`})}
   act.sort((a,b)=>byGroup(a,b)).forEach(p=>{const locks=w.visits.filter(v=>v.pid===p.id&&v.pinned&&v.day!=null);
-    h+=`<div class="pwrow" style="display:flex;gap:8px;align-items:center;margin:3px 0"><label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);font-weight:500;margin:0;flex:1"><input type="checkbox" style="width:auto" ${w.inWeek[p.id]?'checked':''} onchange="W().inWeek['${p.id}']=this.checked;save();render()"> ${esc(p.name)} ${bldgBadge(BG[p.id])} ${prefPills(p,weekFirstKind(p)?{kind:weekFirstKind(p)}:null)} <span class="m">${esc(townOf(p))}${p.lat==null?' · ⚠ no map pin':''}${((w.notTimes||{})[p.id]||[]).map(x=>` · <span style="color:#9a3b2b">⛔ ${DAYS[x.day]} ${m2t(t2m(x.start))}–${m2t(t2m(x.end))} (this week) <a href="#" style="color:#9a3b2b;text-decoration:none" onclick="W().notTimes['${p.id}']=W().notTimes['${p.id}'].filter(y=>y!==W().notTimes['${p.id}'][${(w.notTimes[p.id]||[]).indexOf(x)}]);save();render();return false">✕</a></span>`).join('')}</span></label>${w.inWeek[p.id]?`<select title="Earliest day this week" style="width:auto;padding:2px 4px;font-size:12px;${(w.earliest||{})[p.id]?'background:#fff4d6;border-color:#d4a000;font-weight:600':''}" onchange="const e=W().earliest=W().earliest||{};if(+this.value)e['${p.id}']=+this.value;else delete e['${p.id}'];save();render()">${['Any day','From Tue','From Wed','From Thu','Fri only'].map((t,i)=>`<option value="${i}" ${((w.earliest||{})[p.id]||0)===i?'selected':''}>${t}</option>`).join('')}</select><span class="seg" title="Pick the day(s) for this week" style="margin:0;flex-wrap:nowrap">${['M','T','W','Th','F'].map((t,d)=>{const on=((w.wantDays||{})[p.id]||[]).includes(d);return `<button style="padding:2px 6px;font-size:11px;min-width:24px" class="${on?'on':''}" ${w.daysOff[d]?'disabled':''} onclick="pickDay('${p.id}',${d})">${t}</button>`}).join('')}</span>`:''}
+    h+=`<div class="pwrow" style="display:flex;gap:8px;align-items:center;margin:3px 0"><label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);font-weight:500;margin:0;flex:1"><input type="checkbox" style="width:auto" ${w.inWeek[p.id]?'checked':''} onchange="W().inWeek['${p.id}']=this.checked;save();render()"> ${esc(p.name)} ${bldgBadge(BG[p.id])} ${prefPills(p,weekFirstKind(p)?{kind:weekFirstKind(p)}:null)} <span class="m">${esc(townOf(p))}${p.lat==null?' · ⚠ no map pin':''}${((w.notTimes||{})[p.id]||[]).map(x=>` · <span style="color:#9a3b2b">⛔ ${DAYS[x.day]} ${m2t(t2m(x.start))}–${m2t(t2m(x.end))} (this week) <a href="#" style="color:#9a3b2b;text-decoration:none" onclick="W().notTimes['${p.id}']=W().notTimes['${p.id}'].filter(y=>y!==W().notTimes['${p.id}'][${(w.notTimes[p.id]||[]).indexOf(x)}]);save();render();return false">✕</a></span>`).join('')}${(((w.notDays||{})[p.id])||[]).map(d=>` · <span style="color:#9a3b2b">⛔ no ${DAYS[d]} (this week) <a href="#" style="color:#9a3b2b;text-decoration:none" onclick="const N=W().notDays;N['${p.id}']=N['${p.id}'].filter(x=>x!==${d});if(!N['${p.id}'].length)delete N['${p.id}'];save();render();return false">✕</a></span>`).join('')}</span></label>${w.inWeek[p.id]?`<select title="Earliest day this week" style="width:auto;padding:2px 4px;font-size:12px;${(w.earliest||{})[p.id]?'background:#fff4d6;border-color:#d4a000;font-weight:600':''}" onchange="const e=W().earliest=W().earliest||{};if(+this.value)e['${p.id}']=+this.value;else delete e['${p.id}'];save();render()">${['Any day','From Tue','From Wed','From Thu','Fri only'].map((t,i)=>`<option value="${i}" ${((w.earliest||{})[p.id]||0)===i?'selected':''}>${t}</option>`).join('')}</select><span class="seg" title="Pick the day(s) for this week" style="margin:0;flex-wrap:nowrap">${['M','T','W','Th','F'].map((t,d)=>{const on=((w.wantDays||{})[p.id]||[]).includes(d);return `<button style="padding:2px 6px;font-size:11px;min-width:24px" class="${on?'on':''}" ${w.daysOff[d]?'disabled':''} onclick="pickDay('${p.id}',${d})">${t}</button>`}).join('')}</span>`:''}
       ${locks.map(v=>`<span class="pill fx" style="font-size:12px">📌 ${DAYS[v.day]} ${m2t(t2m(v.pinTime))} <a href="#" onclick="unlockVisit('${v.id}');return false" style="color:#7a5c00;text-decoration:none">✕</a></span>`).join('')}
       <button style="padding:3px 8px;font-size:12px" title="Lock in a time they already have" onclick="UI.lockOpen=UI.lockOpen==='${p.id}'?null:'${p.id}';render()">📌 Lock time</button></div>`;
     if(UI.lockOpen===p.id){const fk=firstKind(p);const hadFirst=w.visits.some(v=>v.pid===p.id&&v.kind!=='routine');
@@ -1919,7 +1922,7 @@ function weekIssues(w){const Q=[];w.dismissed=w.dismissed||{};const ask=(key,tex
       ask('cf:'+d+':'+c.v.id,`On ${DAYW_NAME[d]}, ${P(c.v.pid).name} is set for ${m2t(t2m(fixedAt(c.v)))}, but ${pv?P(pv.pid).name+' (before them) runs '+c.clash+' min into that time':'there isn\'t time to get there'}.`,
         [...(mv&&nd!=null?[['Move '+P(mv.pid).name+' to '+DAYW_NAME[nd],()=>{mv.day=nd;mv.pinned=false;delete mv.pinTime;reorder(d);reorder(nd)}]]:[]),['Let '+P(c.v.pid).name+' be flexible this week',()=>{c.v.flexPref=true;delete c.v.pinTime;c.v.pinned=false;reorder(d)}],['Leave it',()=>{}]])}}}
   // anything sitting somewhere it isn't allowed (earliest day, can't-do day)
-  w.visits.filter(v=>v.day!=null).forEach(v=>{const p=P(v.pid);if(!p)return;const e=(w.earliest||{})[v.pid]||0;const why=v.day<e?`can't be seen before ${DAYW_NAME[e]} this week`:p.avoidDays.includes(v.day)?`can't do ${DAYW_NAME[v.day]}s`:null;if(!why)return;
+  w.visits.filter(v=>v.day!=null).forEach(v=>{const p=P(v.pid);if(!p)return;const e=(w.earliest||{})[v.pid]||0;const why=v.day<e?`can't be seen before ${DAYW_NAME[e]} this week`:cantDay(p,v.day,w)?cantWhy(p,v.day,w):null;if(!why)return;
     const nd=bestDayFor(v,[v.day]);ask('bad:'+v.id+':'+v.day,`${p.name} is on ${DAYW_NAME[v.day]} but ${why}.`,[nd!=null?['Move to '+DAYW_NAME[nd],()=>{const o=v.day;v.day=nd;v.pinned=false;delete v.pinTime;reorder(o);reorder(nd)}]:['Take off this week',()=>{w.visits=w.visits.filter(x=>x!==v)}],['Keep it there',()=>{}]])});
   {const L=w.visits.filter(v=>v.pinned&&v.day!=null&&!isBooked(v)&&v.pinSrc!=='edit');if(L.length)ask('unbook:'+L.map(v=>v.id).join(','),`${L.map(v=>P(v.pid)?.name).filter(Boolean).join(', ')} ${L.length>1?'are':'is'} locked to a time you didn't book (it came from voice/Claude). Let the planner pick ${L.length>1?'their times':'the time'}?`,[['Yes, unlock '+(L.length>1?'them':'it'),()=>{L.forEach(v=>{delete v.pinTime;v.pinned=false;delete v.pinSrc});[...new Set(L.map(v=>v.day))].forEach(reorder)}],['No, keep the times',()=>L.forEach(v=>v.pinSrc='edit')]])}
   editSuggestions(ask);
@@ -1930,7 +1933,7 @@ function weekIssues(w){const Q=[];w.dismissed=w.dismissed||{};const ask=(key,tex
     ask('learn:'+x.pid+':'+x.to,`You've put ${p.name} on ${DAYW_NAME[x.to]} ${x.n} weeks now. Save ${DAYW_NAME[x.to]} as one of ${p.name}'s usual days?`,[['Yes, save it',()=>{p.usualDays=[...new Set((p.usualDays||[]).concat(x.to))].sort();if(p.usualDays.length>p.freq)p.usualDays=p.usualDays.slice(-p.freq);S.learnSuggest=S.learnSuggest.filter(y=>y!==x)}],['No',()=>{S.learnSuggest=S.learnSuggest.filter(y=>y!==x)}]])});
   // visits that didn't fit
   w.visits.filter(v=>v.day==null&&w.inWeek[v.pid]).forEach(v=>{const p=P(v.pid);if(!p)return;const opts=[];
-    [4,0,1,2,3].forEach(d=>{if(opts.length>=2||w.daysOff[d]||p.avoidDays.includes(d)||w.visits.some(x=>x.pid===v.pid&&x!==v&&x.day===d))return;opts.push(['Put on '+DAYW_NAME[d]+' anyway',()=>{v.day=d;reorder(d)}])});
+    [4,0,1,2,3].forEach(d=>{if(opts.length>=2||w.daysOff[d]||cantDay(p,d,w)||w.visits.some(x=>x.pid===v.pid&&x!==v&&x.day===d))return;opts.push(['Put on '+DAYW_NAME[d]+' anyway',()=>{v.day=d;reorder(d)}])});
     opts.push(['Skip it this week',()=>{w.visits=w.visits.filter(x=>x!==v)}]);ask('un:'+v.id,`${p.name}'s ${v.kind==='routine'?'visit':v.kind==='soc'?'SOC':'eval'} didn't fit this week.`,opts)});
   return Q}
 function issuePanel(w){const Q=weekIssues(w);UI._iss=Q;if(!Q.length)return'';
@@ -1963,7 +1966,7 @@ function learnMove(pid,to){if(to==null||to>4)return'';S.learn=S.learn||[];S.lear
 const DAYW_NAME=['Monday','Tuesday','Wednesday','Thursday','Friday'];
 function adjOK(v,d,list){if(S.settings.spaceVisits===false)return true;return !(list||W().visits).some(x=>x.pid===v.pid&&x!==v&&x.day!=null&&Math.abs(x.day-d)===1)}
 function bestDayFor(v,excl){const w=W(),cap=S.settings.unitsPerDay,p=P(v.pid);let best=null;
-  for(const d of [0,1,2,3,4]){if(w.daysOff[d]||excl.includes(d)||!adjOK(v,d)||p.avoidDays.includes(d)||d<((w.earliest||{})[v.pid]||0))continue;if(w.visits.some(x=>x.pid===v.pid&&x!==v&&x.day===d))continue;const L=dayVisits(d,w).filter(x=>x!==v);if(unitsOf(L)+v.units>cap)continue;
+  for(const d of [0,1,2,3,4]){if(w.daysOff[d]||excl.includes(d)||!adjOK(v,d)||cantDay(p,d,w)||d<((w.earliest||{})[v.pid]||0))continue;if(w.visits.some(x=>x.pid===v.pid&&x!==v&&x.day===d))continue;const L=dayVisits(d,w).filter(x=>x!==v);if(unitsOf(L)+v.units>cap)continue;
     const before=simulate(d,bestOrder(d,L,w),w).cost,after=simulate(d,bestOrder(d,L.concat(v),w),w);if(after.late)continue;const c=after.cost-before;if(!best||c<best.c)best={d,c}}return best?best.d:null}
 function talkOne(sent,w,touched){const n=tNorm(spelledJoin(sent)).replace(/^(?:(?:oh|um|uh|so|okay|ok|actually|wait|no|nope|hmm|and|well|yeah|yes)\b\s*)+/,'');const words=n.split(' ');const hits=findPats(words);const R=(ok,msg)=>({ok,heard:sent,msg});
   // ---- week-wide rules that don't need a patient's name ----
@@ -1987,7 +1990,7 @@ function talkOne(sent,w,touched){const n=tNorm(spelledJoin(sent)).replace(/^(?:(
   const p=hits[0].p,other=hits[1]&&hits[1].p;const nm=p.name;
   const days=[];words.forEach((x,i)=>{if(x in DAYW)days.push({d:DAYW[x],i})});
   const durable=/\b(likes?|prefers?|wants?|always|usually|every week|only|has to|have to|needs? to|from now on|loves?)\b/.test(n);
-  const DW='(?:mon|tue|tues|wed|weds|thu|thur|thurs|fri)[a-z]*';const neg=!/\b(only|leave|anyone|anybody|everyone|whoever|put)\b/.test(n)&&new RegExp('\\b(?:cant do|can t do|cannot do|cant be seen on|cant see (?:her|him|them) on|cant on|not available(?: on)?|isnt available(?: on)?|never on|doesnt do|does not do|no)\\s+'+DW+'|\\b'+DW+'s? (?:dont|doesnt|wont) work').test(n);
+  const DW='(?:mon|tue|tues|wed|weds|thu|thur|thurs|fri)[a-z]*';const neg=!/\b(only|leave|anyone|anybody|everyone|whoever|put)\b/.test(n)&&new RegExp('\\b(?:cant do|can t do|cannot do|cant be seen on|cant see (?:her|him|them) on|cant on|not available(?: on)?|isnt available(?: on)?|never on|doesnt do|does not do|no)\\s+(?:this\\s+)?'+DW+'|\\b'+DW+'s? (?:dont|doesnt|wont) work').test(n);
   const clk=parseClock(n);let changed=false;
   // earliest day this week: "can't start until Wednesday", "not until Wednesday", "no earlier than Thursday"
   {const em=n.match(/\b(?:not until|cant start until|can t start until|cannot start until|cant see (?:her|him|them) until|cant be seen until|not before|no earlier than|wait until|starting|start on|starts on)\s+(mon|tue|tues|wed|weds|thu|thur|thurs|fri)[a-z]*/);
@@ -2004,6 +2007,13 @@ function talkOne(sent,w,touched){const n=tNorm(spelledJoin(sent)).replace(/^(?:(
     return R(true,`Swapped: ${nm} → ${DAYW_NAME[dy]}, ${other.name} → ${DAYW_NAME[dx]}.`)}
   // take off this week
   if(/\b(skip|take (?:\w+ )?off|remove|drop|not this week|isnt this week|no visit this week|not seeing)\b/.test(n)&&!days.length){w.inWeek[p.id]=false;const vs=w.visits.filter(v=>v.pid===p.id);vs.forEach(v=>v.day!=null&&touched.add(v.day));w.visits=w.visits.filter(v=>v.pid!==p.id);return R(true,`Took ${nm} off this week.`)}
+  // "this week" / "just this Tuesday" → only this week (no profile change)
+  const wkOnly=/\b(this week|just this|only this|for this week|this (?:mon|tue|tues|wed|weds|thu|thur|thurs|fri)[a-z]*)\b/.test(n)&&!/\b(from now on|every week|anymore|always|never|going forward)\b/.test(n);
+  if(neg&&days.length&&!clk&&wkOnly){const ds=days.map(x=>x.d);w.notDays=w.notDays||{};w.notDays[p.id]=[...new Set((w.notDays[p.id]||[]).concat(ds))].sort();
+    let moved=[];w.visits.filter(v=>v.pid===p.id&&ds.includes(v.day)).forEach(v=>{const old=v.day;const nd=bestDayFor(v,ds);touched.add(old);v.day=nd;v.pinned=false;delete v.pinTime;delete v.pinSrc;if(nd!=null){touched.add(nd);moved.push(DAYW_NAME[nd])}else moved.push('unscheduled')});
+    return R(true,`${nm} can't do ${ds.map(d=>DAYW_NAME[d]).join(' or ')} this week only (their profile is unchanged).${moved.length?' Moved this week\'s visit to '+moved.join(', ')+'.':''}`)}
+  if(neg&&days.length&&clk&&wkOnly){const ds=days.map(x=>x.d);w.notTimes=w.notTimes||{};ds.forEach(d=>{w.notTimes[p.id]=(w.notTimes[p.id]||[]).concat({day:d,start:hhmm(clk.min),end:hhmm(Math.min(clk.min+60,1439))});touched.add(d)});
+    return R(true,`${nm} this week only: not available ${ds.map(d=>DAYW_NAME[d]).join('/')} ${m2t(clk.min)}–${m2t(clk.min+60)}.`)}
   // can't do a day (no time) → profile
   if(neg&&days.length&&!clk){const ds=days.map(x=>x.d);p.avoidDays=[...new Set((p.avoidDays||[]).concat(ds))].sort();p.usualDays=(p.usualDays||[]).filter(d=>!ds.includes(d));
     let moved=[];w.visits.filter(v=>v.pid===p.id&&ds.includes(v.day)).forEach(v=>{const old=v.day;const nd=bestDayFor(v,ds);touched.add(old);v.day=nd;v.pinned=false;delete v.pinTime;if(nd!=null){touched.add(nd);moved.push(DAYW_NAME[nd])}else moved.push('unscheduled')});
@@ -2026,7 +2036,7 @@ function talkOne(sent,w,touched){const n=tNorm(spelledJoin(sent)).replace(/^(?:(
   if(target==null)return R(changed,changed?`Saved ${nm}'s time preference.`:`Heard ${nm} but not what to change. Try a day, a time, or "after [name]".`);
   if(w.daysOff[target])return R(false,`${DAYW_NAME[target]} is marked as a day with no patients.`);
   {const e=(w.earliest||{})[p.id]||0;if(target<e)return R(false,`${nm} is set to "not before ${DAYW_NAME[e]}" this week, so I left them where they are. Change that on the Schedule tab if it's wrong.`)}
-  if(p.avoidDays.includes(target))return R(false,`${nm}'s profile says they can't do ${DAYW_NAME[target]}s, so nothing was moved.`);
+  if(cantDay(p,target,w))return R(false,(p.avoidDays||[]).includes(target)?`${nm}'s profile says they can't do ${DAYW_NAME[target]}s, so nothing was moved.`:`${nm} can't do ${DAYW_NAME[target]} this week, so nothing was moved.`);
   let v=fromDay!=null?pv.find(x=>x.day===fromDay):pv.find(x=>x.day===target);
   if(!v||v.day!==target){v=v||pv.filter(x=>x.day!==target).sort((a,b)=>(a.day==null?-1:Math.abs(a.day-target))-(b.day==null?-1:Math.abs(b.day-target)))[0]}
   let added=false;if(!v){const fk=weekFirstKind(p);v={id:uid(),pid:p.id,kind:fk||'routine',units:fk?2:1,k:0,day:null,order:99,status:'pending'};w.visits.push(v);w.inWeek[p.id]=true;added=true}
@@ -2107,7 +2117,7 @@ function aiScrub(t){return String(t||'').replace(/\(?\b\d{3}\)?[\s.-]*\d{3}[\s.-
 function aiUnmask(t,C){return String(t||'').replace(/\bP(\d+)\b/g,(m)=>{const p=P(C.r[m]);return p?p.name:m})}
 function aiContext(C){const w=W();const BG=buildingGroups(C.act);const fmt=m=>m2t(m);
   const pts=C.act.map(p=>({code:C.c[p.id],status:p.status,county:p.county||null,building:BG[p.id]?BG[p.id].letter:null,
-    visits_per_week:p.freq,first_visit_this_week:weekFirstKind(p)||null,usual_days:(p.usualDays||[]).map(d=>DAYS[d]),cant_do_days:(p.avoidDays||[]).map(d=>DAYS[d]),
+    visits_per_week:p.freq,first_visit_this_week:weekFirstKind(p)||null,usual_days:(p.usualDays||[]).map(d=>DAYS[d]),cant_do_days:(p.avoidDays||[]).map(d=>DAYS[d]),cant_do_days_this_week:(((w.notDays||{})[p.id])||[]).map(d=>DAYS[d]),
     time_pref:p.pref==='fixed'?`${p.fixedMode||'at'} ${fmt(t2m(p.fixedTime))}`:p.pref==='am'?'mornings':p.pref==='pm'?'afternoons':'any',
     cant_do_times:(p.notTimes||[]).map(nt=>`${DAYS[nt.day]} ${fmt(t2m(nt.start))}-${fmt(t2m(nt.end))}`),in_this_week:!!w.inWeek[p.id],earliest_day_this_week:(w.earliest||{})[p.id]?DAYS[w.earliest[p.id]]:null,days_she_picked_this_week:((w.wantDays||{})[p.id]||[]).map(d=>DAYS[d])}));
   const days=[0,1,2,3,4].map(d=>{const sm=simulate(d,dayVisits(d,w),w);return{day:DAYS[d],date:fmtDate(dayDate(d)),no_patients:!!w.daysOff[d],planned:!!w.planned[d],kept_as_is:!!w.locked[d],
@@ -2125,7 +2135,7 @@ const AI_TOOL={name:'plan_changes',description:'Changes to make to the PT schedu
     patient:{type:'string'},other:{type:'string'},from_day:{type:'string',enum:['Mon','Tue','Wed','Thu','Fri']},to_day:{type:'string',enum:['Mon','Tue','Wed','Thu','Fri']},
     after:{type:'string',description:'patient code or town to come right after (same day)'},before:{type:'string'},position:{type:'string',enum:['first','last']},
     time:{type:'string',description:'HH:MM 24h. ONLY when she says this visit is booked/scheduled with the patient at that exact time. Leave out otherwise.'},booked:{type:'boolean',description:'true only if she said the patient is booked at that exact time'},
-    usual_days:{type:'array',items:{type:'string'}},cant_do_days:{type:'array',items:{type:'string'}},
+    usual_days:{type:'array',items:{type:'string'}},cant_do_days:{type:'array',description:'with set_profile = always (every week); with set_week = this week only',items:{type:'string'}},
     time_pref:{type:'string',description:'"any", "am", "pm", "at HH:MM", "after HH:MM", "before HH:MM" (24h)'},
     cant_do_times:{type:'array',description:'with set_profile = always; with set_week = this week only (e.g. a doctor appointment)',items:{type:'object',properties:{day:{type:'string'},start:{type:'string'},end:{type:'string'}}}},
     visits_per_week:{type:'integer'},earliest_day:{type:'string'},in_this_week:{type:'boolean'},
@@ -2135,6 +2145,7 @@ Patients are shown only as codes (P1, P2…) for privacy; her words have names r
 How her schedule works: Lehigh/Bucks/Berks counties on Mon+Wed, Northampton on Tue+Thu, Friday kept clear for make-ups and overflow. 6 units a day (routine 1, eval/SOC 2). First patient 9:00, home by 5:00. A patient is never seen two days in a row. An eval/SOC is always the patient's first visit of the week. People in the same building are seen back to back. Within a day the app orders stops by fewest miles around any booked times. She doesn't take lunch: no idle gaps, only drive time between visits.
 Rules for you:
 - Lasting habits ("likes", "always", "can't", "never", "from now on", "needs to be") → set_profile. One-week things → move / set_week.
+- "Can't do Tuesday this week", "just this Tuesday", "not Thursday this week" → set_week with cant_do_days (this week only). Never set_profile for those.
 - Only set cant_do_days if she clearly says THAT patient can't do that day. Never infer it.
 - "keep Monday as is" → keep_day. "same people on Wednesday as Monday" → mirror_day.
 - Use replan with days when she asks to re-plan / re-do a day.
@@ -2156,7 +2167,7 @@ async function aiCall(msgs,key){let out;
       const call=(j.content||[]).find(c=>c.type==='tool_use');if(!call)throw new Error('No answer came back');out=call.input||{}}
   return out}
 function planScore(w){let sc=0;const issues=[];for(let d=0;d<5;d++){const vs=dayVisits(d,w);if(!vs.length)continue;const sm=simulate(d,vs,w);sc+=sm.drive+sm.wait*0.5;if(sm.late)issues.push('late');if(sm.split)issues.push('split');if(sm.conflict)issues.push('booked');if(unitsOf(vs)>S.settings.unitsPerDay)issues.push('over')}
-  w.visits.forEach(v=>{if(v.day==null)return;const p=P(v.pid);if(!p)return;if(p.avoidDays.includes(v.day))issues.push('cant');if(v.day<((w.earliest||{})[v.pid]||0))issues.push('early');if(!adjOK(v,v.day,w.visits))issues.push('row')});
+  w.visits.forEach(v=>{if(v.day==null)return;const p=P(v.pid);if(!p)return;if(cantDay(p,v.day,w))issues.push('cant');if(v.day<((w.earliest||{})[v.pid]||0))issues.push('early');if(!adjOK(v,v.day,w.visits))issues.push('row')});
   return{sc,bad:issues.length,issues}}
 async function aiReview(days){await helperUp();const key=aiKey();if(!UI.helperOK&&!key)return;const w=W();const C=aiCodes();
   UI.reviewBusy=true;UI.reviewLog=null;render();
@@ -2198,6 +2209,9 @@ async function aiApply(acts,C){const w=W();const log=[];const touched=new Set();
     if(a.type==='add_note'){if(!p||!a.note){say(false,'No note text came through.');continue}const before=JSON.stringify(S.patients);const nt=aiUnmask(a.note,C).trim();p.notes=(p.notes?p.notes.replace(/\s+$/,'')+'\n':'')+nt;log.push({ok:true,heard:'',msg:`Added to ${nm}'s notes: "${nt}"`,pundo:before});continue}
     if(a.type==='add_block'){const d=DI(a.day);const st=hm(a.start),en=hm(a.end)||(st?hhmm(t2m(st)+60):null);if(d>=0&&st){w.blocks.push({day:d,start:st,end:en,label:a.label||'Busy'});[d].forEach(x=>touched.add(x));say(true,`Added to your ${DAYW_NAME[d]}: ${a.label||'Busy'} ${m2t(t2m(st))}–${m2t(t2m(en))}.`)}else say(false,'Couldn\'t tell the day/time for that.');continue}
     if(a.type==='set_week'){if(a.cant_do_times&&a.cant_do_times.length){w.notTimes=w.notTimes||{};const L=a.cant_do_times.map(x=>({day:DI(x.day),start:hm(x.start),end:hm(x.end)||(hm(x.start)?hhmm(t2m(hm(x.start))+60):null)})).filter(x=>x.day>=0&&x.start&&x.end);w.notTimes[p.id]=(w.notTimes[p.id]||[]).concat(L);w.inWeek[p.id]=true;L.forEach(x=>touched.add(x.day));say(true,`${nm} this week only: not available ${L.map(x=>DAYS[x.day]+' '+m2t(t2m(x.start))+'–'+m2t(t2m(x.end))).join(', ')}.`)}
+      if(a.cant_do_days&&a.cant_do_days.length){const ds=a.cant_do_days.map(DI).filter(d=>d>=0&&d<5);if(ds.length){w.notDays=w.notDays||{};w.notDays[p.id]=[...new Set((w.notDays[p.id]||[]).concat(ds))].sort();const mv=[];
+        w.visits.filter(v=>v.pid===p.id&&ds.includes(v.day)).forEach(v=>{const old=v.day;const nd=bestDayFor(v,ds);touched.add(old);v.day=nd;v.pinned=false;delete v.pinTime;delete v.pinSrc;if(nd!=null){touched.add(nd);mv.push(DAYW_NAME[nd])}else mv.push('unscheduled')});
+        say(true,`${nm} can't do ${ds.map(d=>DAYW_NAME[d]).join(' or ')} this week only.${mv.length?' Moved to '+mv.join(', ')+'.':''}`)}}
       if(a.earliest_day){w.earliest=w.earliest||{};w.earliest[p.id]=DI(a.earliest_day)}if(a.in_this_week===false){w.inWeek[p.id]=false;w.visits.filter(v=>v.pid===p.id&&v.day!=null).forEach(v=>touched.add(v.day));w.visits=w.visits.filter(v=>v.pid!==p.id)}if(a.in_this_week===true)w.inWeek[p.id]=true;
       if(a.earliest_day||a.in_this_week!=null)say(true,`${nm}: ${a.earliest_day?'not before '+a.earliest_day+' this week':''}${a.in_this_week===false?'off this week':''}${a.in_this_week===true&&!a.earliest_day?'in this week':''}.`);continue}
     if(a.type==='move'){const to=DI(a.to_day);if(to==null||to<0){say(false,`No day given for ${nm}.`);continue}
@@ -2558,6 +2572,7 @@ function syncBar(){if(SAMPLE)return '';return isPhone()?`<div class="row" style=
   :(UI.airdropHelp?`<div class="banner" style="font-size:14px"><b>📲 Now AirDrop it to her iPhone:</b> open your <b>Downloads</b> folder, right-click <b>route-planner-for-phone.json</b> → <b>Share</b> → <b>AirDrop</b> → her iPhone. On the phone, it saves to Files. Then in the phone app tap <b>📥 Get latest from Mac</b> and pick it from <b>Downloads</b>. <button style="padding:2px 8px;font-size:12px" onclick="UI.airdropHelp=false;render()">Got it</button></div>`:'')+`<div class="row" style="gap:6px;margin:0 0 8px;flex-wrap:wrap;justify-content:center"><button class="p" onclick="sendToPhone()">📲 Send to phone</button><button onclick="getFromPhone()">📥 Get results from phone</button><span class="m" style="font-size:12px">sent ${agoTxt(S.lastToPhone)} · results ${agoTxt(S.lastFromPhone)}</span></div>`}
 
 // ======================= SETTINGS =======================
+function growTA(el){if(!isPhone())return;el.style.height='auto';el.style.overflow='hidden';el.style.height=(el.scrollHeight+2)+'px'}
 function renderSettings(m){const s=S.settings;
   m.innerHTML=`<div class="grid" style="grid-template-columns:1fr 1fr"><div class="panel"><h2 style="margin-top:0">Settings</h2>
   <label>Home (start and end of every day)</label><div class="row"><input id="homeA" value="${esc(s.home.address)}"><button class="p" onclick="findPlace('home')">Find</button></div><div class="sugg" id="homeS"></div>
@@ -2566,7 +2581,7 @@ function renderSettings(m){const s=S.settings;
   <label>Office (for staff meetings)</label><div class="row"><input id="officeA" value="${esc(s.office.address)}" placeholder="Office address"><button class="p" onclick="findPlace('office')">Find</button></div><div class="sugg" id="officeS"></div>
   <label>💬 Text messages (quick buttons on the Calls tab)</label>
   ${textList().map((t,k)=>`<div class="card" style="margin-bottom:8px"><div class="row tplrow" style="gap:6px"><input value="${esc(t.name)}" style="flex:1;font-weight:600" onchange="textList()[${k}].name=this.value;save()"><select style="width:auto" onchange="textList()[${k}].to=this.value;save()"><option value="patient" ${t.to==='patient'?'selected':''}>To the patient</option><option value="contact" ${t.to==='contact'?'selected':''}>To a family contact</option><option value="any" ${t.to==='any'?'selected':''}>Either</option></select><button title="Delete this message" onclick="if(confirm('Delete the message &quot;${esc(t.name)}&quot;?')&&confirm('Are you sure? This can\\'t be undone (except by Reset).')){textList().splice(${k},1);save();render()}">✕</button></div>
-    <textarea rows="3" style="width:100%;margin-top:6px" onchange="textList()[${k}].text=this.value;save()">${esc(t.text)}</textarea></div>`).join('')}
+    <textarea class="autogrow" rows="3" style="width:100%;margin-top:6px" oninput="growTA(this)" onchange="textList()[${k}].text=this.value;save()">${esc(t.text)}</textarea></div>`).join('')}
   <div class="row" style="gap:6px"><button onclick="textList().push({id:uid(),name:'New message',to:'patient',text:'Hi (first name), '});save();render()">＋ Add a message</button><a href="#" class="m" onclick="if(confirm('Put all text messages back to the original wording?')){delete S.settings.texts;delete S.settings.textTpl;save();render()}return false">Reset to the original messages</a></div>
   ${lockSettings()}<div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px"><b>📇 Phone contacts</b><div class="help">Patients are added to Contacts with this tag after their name, so you know a work call when they call back.</div>
   <div class="row" style="gap:8px;margin-top:6px"><div style="width:110px"><label style="margin-top:0">Tag</label><input value="${esc(s.contactTag||'ADV')}" onchange="S.settings.contactTag=this.value;save()"></div><button style="flex:1;align-self:flex-end" onclick="addToContacts(S.patients.filter(p=>p.status==='active').map(p=>p.id))">Add all active patients to Contacts</button></div></div>
