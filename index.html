@@ -783,7 +783,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:5px;border-bottom:1px so
   <button class="tab" data-tab="settings" title="Settings" aria-label="Settings" style="font-size:18px;padding:3px 9px;margin-left:6px">⚙️</button>
 </div>
 <main id="main"></main>
-<nav class="tabbar"><button class="tab" data-tab="patients"><b>👥</b>Patients</button><button class="tab" data-tab="checkin"><b>📝</b>Schedule</button><button class="tab" data-tab="week"><b>📅</b>Week</button><button class="tab" data-tab="calls"><b>📞</b>Calls</button><button class="tab" data-tab="route"><b>🚗</b>Route</button></nav>
+<nav class="tabbar"><button class="tab" data-tab="patients"><b>👥</b>Patients</button><button class="tab" data-tab="week"><b>📅</b>Week</button><button class="tab" data-tab="calls"><b>📞</b>Calls</button><button class="tab" data-tab="route"><b>🚗</b>Route</button></nav>
 <div class="toast" id="toast"></div>
 
 <script>/* @preserve
@@ -1451,7 +1451,7 @@ function render(){const sameTab=render._tab===UI.tab;render._tab=UI.tab;const ke
   renderInner();
   if(sameTab){const restore=()=>{window.scrollTo(0,keep.y);const m1=document.getElementById('main');if(!m1)return;Object.entries(keep.els).forEach(([k,[t,l]])=>{let el=null;if(k[0]==='#')el=document.getElementById(k.slice(1));else{const i=k.lastIndexOf(':');const c=k.slice(0,i),n=+k.slice(i+1);el=[...m1.querySelectorAll('*')].filter(x=>(x.className||x.tagName)===c)[n]}if(el){el.scrollTop=t;el.scrollLeft=l}})};
     restore();requestAnimationFrame(()=>{restore();setTimeout(restore,60)})}}
-function renderInner(){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===UI.tab));
+function renderInner(){if(isPhone()&&UI.tab==='checkin')UI.tab='week';document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===UI.tab));
   const d0=dayDate(0),d4=dayDate(4);document.getElementById('wkLabel').textContent=`Week of ${fmtDate(d0)} – ${fmtDate(d4)}`;
   const m=document.getElementById('main');if(map){try{map.eachLayer(l=>{try{map.removeLayer(l)}catch(e){}});map.off();map.remove()}catch(e){}map=null}
   ({week:renderWeek,checkin:renderCheckin,patients:renderPatients,calls:renderCalls,route:renderRoute,settings:renderSettings})[UI.tab](m)}
@@ -1478,7 +1478,7 @@ function renderWeek(m){const w=W();const home=S.settings.home;tidyVisits(w);fixE
   else if(!home.verified)h+=`<div class="banner">🏠 Home is set to <b>${esc(home.address)}</b> at an approximate spot. <button class="p" onclick="UI.tab='settings';render()">Confirm home on map</button></div>`;
   if(!S.patients.length&&isPhone())h+=`<div class="callcard">${syncBar()}</div>`;
   if(!S.patients.length)h+=`<div class="banner">No patients yet. <button class="p" onclick="UI.tab='patients';UI.addOpen=true;render()">＋ Add patients</button></div>`;
-  else if(!w.planned.some(Boolean)&&!w.visits.length)h+=`<div class="banner">This week isn't planned yet. Go to <button class="p" onclick="UI.tab='checkin';render()">Schedule</button> to pick days and plan it.</div>`;
+  else if(!w.planned.some(Boolean)&&!w.visits.length)h+=isPhone()?`<div class="banner">This week isn't planned yet. Plan it on the Mac, then tap 📥 Get latest from Mac.</div>`:`<div class="banner">This week isn't planned yet. Go to <button class="p" onclick="UI.tab='checkin';render()">Schedule</button> to pick days and plan it.</div>`;
   h+=`<div class="chips"><span class="chip ${UI.selDay==null?'on':''}" style="${UI.selDay==null?'background:#1f2a2e':''}" onclick="UI.selDay=null;render()">All days</span>`;
   for(let d=0;d<5;d++){const on=UI.selDay===d;const vs=dayVisits(d,w);const area=areaName(vs);
     h+=`<span class="chip ${on?'on':''}" style="${on?'background:'+DAYCOL[d]:'color:'+DAYCOL[d]}" onclick="UI.selDay=${d};render()">${DAYS[d]} ${fmtDate(dayDate(d))}${w.daysOff[d]?' · off':area?' · '+esc(area):''}</span>`}
@@ -1567,7 +1567,7 @@ function drawBoard(){const w=W(),cap=S.settings.unitsPerDay;let h='';
   for(let d=0;d<5;d++){const vs=dayVisits(d,w);const u=unitsOf(vs);const sim=simulate(d,vs,w);
     h+=`<div class="col ${UI.selDay===d?'sel':''} ${w.daysOff[d]?'off':''}" data-day="${d}"><h4 style="color:${DAYCOL[d]}" onclick="if(!UI.reroute){UI.selDay=${d};render()}">${DAYS[d]} ${fmtDate(dayDate(d))}</h4>${UI.selMode&&(UI.sel||[]).length&&!w.daysOff[d]?`<button class="p" style="width:100%;margin:0 0 6px" onclick="moveGroup(${d})">⬇ Move here</button>`:''}`;
     if(w.daysOff[d]){h+=`<div class="m">${holidaysFor(dayDate(d)).map(x=>x[0]).join(', ')||'Day off'}</div></div>`;continue}
-    if(!w.planned[d]&&!vs.length){h+=`<div class="m">Not planned yet</div><button style="margin-top:6px;width:100%" onclick="UI.tab='checkin';UI.planWeek=S.curWeek;UI.planDays=[${d}];render()">Plan ${DAYS[d]}</button></div>`;continue}
+    if(!w.planned[d]&&!vs.length){h+=`<div class="m">Not planned yet</div>`+(isPhone()?'</div>':'');if(isPhone())continue;h+=`<button style="margin-top:6px;width:100%" onclick="UI.tab='checkin';UI.planWeek=S.curWeek;UI.planDays=[${d}];render()">Plan ${DAYS[d]}</button></div>`;continue}
     h+=`<div class="m">${u}/${cap} units · ${vs.length?Math.round(sim.drive)+' min drive':''}</div><div class="units ${u>cap?'over':''}"><div style="width:${Math.min(100,u/cap*100)}%"></div></div>`;
     [...sim.stops.map(s=>({t:s.start,s})),...sim.blocks.map(b=>({t:b.start,b}))].sort((a,b)=>a.t-b.t||(a.b?-1:1)).forEach(it=>{if(it.b){const b=it.b;h+=`<div class="block">${m2t(b.start)}–${m2t(b.end)} ${esc(b.label)}</div>`;return}
       const s=it.s,p=P(s.v.pid);{const first=sim.stops[0]===s;h+=`<div style="font-size:11px;color:#7a8a8e;margin:2px 0 2px 6px">🚗 ${Math.round(s.leg)} min${first?` from home (leave ~${m2t(s.start-Math.round(s.leg))})`:''}${s.idle>=8?` · <span style="color:#a15c00">⏸ ${s.idle} min wait${s.why.length?': '+esc(s.why.join(', ')):''}</span>`:''}</div>`}
