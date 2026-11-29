@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Route Planner</title>
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Route Planner"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="theme-color" content="#1f2a2e">
 <link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="manifest.json">
@@ -729,15 +729,40 @@ a.big{display:block;text-align:center;text-decoration:none;border-radius:10px;fo
 table{border-collapse:collapse;width:100%}td,th{padding:5px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}
 .help{font-size:12px;color:var(--mut);line-height:1.45}
 
+.tabbar{display:none}
 @media (max-width:640px){
-  .bar{flex-wrap:wrap;row-gap:4px;padding:6px 8px}
+  .bar{flex-wrap:nowrap;gap:4px;padding:6px 8px;padding-top:calc(6px + env(safe-area-inset-top))}
   .bar .logo{font-size:0}.bar .logo img{width:26px;height:26px}
-  .bar .tab{padding:5px 8px;font-size:13px}
+  .bar>.tab:not([data-tab=settings]){display:none}
   .bar .sp{display:none}
-  .bar .wk{order:10;width:100%;justify-content:center;display:flex;align-items:center;gap:6px;font-size:12px}
+  .bar .wk{flex:1;justify-content:center;display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap}
+  .bar .wk button{padding:4px 10px}
   #bk{display:none}
-  .grid{grid-template-columns:1fr!important}
+  .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:1500;background:var(--ink);padding:5px 4px calc(5px + env(safe-area-inset-bottom));gap:2px;box-shadow:0 -2px 8px rgba(0,0,0,.2)}
+  .tabbar .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;background:transparent;color:#fff;opacity:.6;padding:5px 0 4px;border-radius:10px;font-size:11px;font-weight:600}
+  .tabbar .tab b{font-size:20px;line-height:22px;font-weight:400}
+  .tabbar .tab.on{opacity:1;background:var(--blue)}
+  main{padding:10px 10px calc(84px + env(safe-area-inset-bottom))}
+  .toast{bottom:calc(86px + env(safe-area-inset-bottom));max-width:88vw;text-align:center}
+  .grid{grid-template-columns:minmax(0,1fr)!important}
+  .grid>*{min-width:0}
+  .row{flex-wrap:wrap}
+  input[type=file]{max-width:100%!important;width:100%!important}label:has(>input[type=file]){display:block!important}
+  .leaflet-container{max-width:100%}
   .callcard{max-width:100%}
+  .panel{padding:10px}
+  h2{font-size:19px}
+  input,select,textarea{font-size:16px!important}
+  select{width:auto!important;max-width:100%}
+  .layout{flex-direction:column}
+  #map{height:260px;flex:none}
+  .side{width:auto;max-height:none}
+  .board{overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;padding-bottom:6px;gap:10px}
+  .col{flex:0 0 82%;scroll-snap-align:start;min-width:0}
+  .pwrow{flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line)}
+  .pwrow>label{flex:1 1 100%!important}
+  .pwscroll{max-height:none!important;overflow:visible!important}
+  .phide{display:none!important}
 }
 </style></head>
 <body>
@@ -754,6 +779,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:5px;border-bottom:1px so
   <button class="tab" data-tab="settings" title="Settings" aria-label="Settings" style="font-size:18px;padding:3px 9px;margin-left:6px">⚙️</button>
 </div>
 <main id="main"></main>
+<nav class="tabbar"><button class="tab" data-tab="patients"><b>👥</b>Patients</button><button class="tab" data-tab="checkin"><b>📝</b>Schedule</button><button class="tab" data-tab="week"><b>📅</b>Week</button><button class="tab" data-tab="calls"><b>📞</b>Calls</button><button class="tab" data-tab="route"><b>🚗</b>Route</button></nav>
 <div class="toast" id="toast"></div>
 
 <script>/* @preserve
@@ -1456,7 +1482,7 @@ function renderWeek(m){const w=W();const home=S.settings.home;tidyVisits(w);fixE
   h+=reviewPanel();h+=issuePanel(w);if(UI.talkOpen)h+=talkPanel();
   h+=`<div class="layout"><div id="map"></div>${UI.selDay!=null?`<div class="side" id="side"></div>`:''}</div>${selBar()}<div class="board" id="board"></div>`;
   const un=w.visits.filter(v=>v.day==null);
-  if(un.length)h+=`<div class="panel" style="margin-top:10px"><b>Didn't fit (${un.length})</b> <span class="m">drag onto a day</span><div class="row" style="flex-wrap:wrap;margin-top:6px">${un.map(v=>`<div class="card drag" draggable="true" data-vid="${v.id}">${esc(P(v.pid).name)}${prefPills(P(v.pid),v)}</div>`).join('')}</div></div>`;
+  if(un.length)h+=`<div class="panel" style="margin-top:10px"><b>Didn't fit (${un.length})</b> <span class="m">${isPhone()?'tap ☑ Select several above, tick, then ⬇ Move here':'drag onto a day'}</span><div class="row" style="flex-wrap:wrap;margin-top:6px">${un.map(v=>`<div class="card drag" draggable="true" data-vid="${v.id}">${UI.selMode?`<input type="checkbox" style="width:auto;margin-right:6px" ${(UI.sel||[]).includes(v.id)?'checked':''} onclick="UI.sel=UI.sel||[];UI.sel=this.checked?UI.sel.concat('${v.id}'):UI.sel.filter(x=>x!=='${v.id}');render()">`:''}${esc(P(v.pid).name)}${prefPills(P(v.pid),v)}</div>`).join('')}</div></div>`;
   m.innerHTML=h;if(!UI.mtried){UI.mtried=true;ensureMatrix().then(ok=>{if(ok&&UI.tab==='week')render()})}drawMap();drawBoard();if(UI.selDay!=null)drawSide();wireDrag()}
 
 function areaName(vs){if(!vs.length)return'';const c={};vs.forEach(v=>{const t=townOf(P(v.pid));c[t]=(c[t]||0)+1});return Object.entries(c).sort((a,b)=>b[1]-a[1])[0][0]}
@@ -1523,7 +1549,7 @@ async function roadRoute(line,col,straight){try{const c=line.map(x=>x[1]+','+x[0
     const el=document.getElementById('roadinfo');if(el)el.textContent=`Road route: ${(j.routes[0].distance/1609).toFixed(0)} mi · ${Math.round(j.routes[0].duration/60)} min driving`}}catch(e){}}
 
 function selBar(){const n=(UI.sel||[]).length;return `<div class="row" style="gap:8px;margin:8px 0;flex-wrap:wrap"><button class="${UI.selMode?'p':''}" onclick="UI.selMode=!UI.selMode;UI.sel=[];render()">☑ ${UI.selMode?'Selecting… (tap to stop)':'Select several'}</button>
-  ${UI.selMode?`<span class="m">${n?`${n} selected. Tap <b>⬇ Move here</b> on a day to move them all together.`:'Tick the people you want to move together.'}</span>${n?'<button onclick="UI.sel=[];render()">Clear</button>':''}`:'<span class="m">Drag a visit to move it, or select several to move a whole group.</span>'}</div>`}
+  ${UI.selMode?`<span class="m">${n?`${n} selected. Tap <b>⬇ Move here</b> on a day to move them all together.`:'Tick the people you want to move together.'}</span>${n?'<button onclick="UI.sel=[];render()">Clear</button>':''}`:(isPhone()?'<span class="m">To move visits: tap ☑ Select several, tick them, then tap ⬇ Move here on a day. Swipe the days sideways.</span>':'<span class="m">Drag a visit to move it, or select several to move a whole group.</span>')}</div>`}
 function moveGroup(d){const w=W();const ids=UI.sel||[];const moved=[],skipped=[];const from=new Set();
   ids.forEach(id=>{const v=w.visits.find(x=>x.id===id);if(!v)return;const p=P(v.pid);if(v.day===d)return;
     const why=w.daysOff[d]?'day off':p.avoidDays.includes(d)?`can't do ${DAYS[d]}`:w.visits.some(x=>x.pid===v.pid&&x!==v&&x.day===d)?`already on ${DAYS[d]}`:!adjOK(v,d)?'would be two days in a row':d<((w.earliest||{})[v.pid]||0)?'not before '+DAYS[(w.earliest||{})[v.pid]]:null;
@@ -1616,7 +1642,7 @@ function renderCheckin(m){const w=W();if(w.bible==null)w.bible=null;const bd=bib
   const act=S.patients.filter(p=>p.status==='active');const units=act.filter(p=>w.inWeek[p.id]).reduce((s,p)=>s+weekFreq(p)+(weekFirstKind(p)?1:0),0);const work=5-w.daysOff.filter(Boolean).length;
   h+=`<div class="panel"><h2 style="margin-top:0">Who's in this week</h2><div class="m">${act.filter(p=>w.inWeek[p.id]).length} patients · ${units} units needed · room for ${work*S.settings.unitsPerDay} units on ${work} work day${work===1?'':'s'}</div>
   <div class="units ${units>work*S.settings.unitsPerDay?'over':''}"><div style="width:${Math.min(100,units/(work*S.settings.unitsPerDay||1)*100)}%"></div></div>
-  <div style="max-height:380px;overflow:auto;margin-top:6px">`;
+  <div class="pwscroll" style="max-height:380px;overflow:auto;margin-top:6px">`;
   const BG=buildingGroups(act);const bgList=[...new Set(Object.values(BG))];
   if(bgList.length){h+=`<div class="m" style="margin:4px 0 2px">Same building (planned on the same day, back to back):</div>`;
     bgList.forEach(b=>{const rs=(S.settings.bldgRules||{})[b.key]||[];
@@ -1626,7 +1652,7 @@ function renderCheckin(m){const w=W();if(w.bible==null)w.bible=null;const bd=bib
         <button style="padding:2px 8px;font-size:12px" onclick="UI.brOpen=UI.brOpen==='${b.key}'?null:'${b.key}';render()">＋ Blackout time</button></div>`;
       if(UI.brOpen===b.key)h+=`<div class="row" style="flex-wrap:wrap;margin:0 0 8px 26px"><input id="brL" placeholder="e.g. Lunch" style="width:110px">${tsel('brS',11)}<span class="m">to</span>${tsel('brE',12)}<button class="p" onclick="addBRule('${b.key}')">＋</button></div>`})}
   act.sort((a,b)=>byGroup(a,b)).forEach(p=>{const locks=w.visits.filter(v=>v.pid===p.id&&v.pinned&&v.day!=null);
-    h+=`<div style="display:flex;gap:8px;align-items:center;margin:3px 0"><label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);font-weight:500;margin:0;flex:1"><input type="checkbox" style="width:auto" ${w.inWeek[p.id]?'checked':''} onchange="W().inWeek['${p.id}']=this.checked;save();render()"> ${esc(p.name)} ${bldgBadge(BG[p.id])} ${prefPills(p,weekFirstKind(p)?{kind:weekFirstKind(p)}:null)} <span class="m">${esc(townOf(p))}${p.lat==null?' · ⚠ no map pin':''}${((w.notTimes||{})[p.id]||[]).map(x=>` · <span style="color:#9a3b2b">⛔ ${DAYS[x.day]} ${m2t(t2m(x.start))}–${m2t(t2m(x.end))} (this week) <a href="#" style="color:#9a3b2b;text-decoration:none" onclick="W().notTimes['${p.id}']=W().notTimes['${p.id}'].filter(y=>y!==W().notTimes['${p.id}'][${(w.notTimes[p.id]||[]).indexOf(x)}]);save();render();return false">✕</a></span>`).join('')}</span></label>${w.inWeek[p.id]?`<select title="Earliest day this week" style="width:auto;padding:2px 4px;font-size:12px;${(w.earliest||{})[p.id]?'background:#fff4d6;border-color:#d4a000;font-weight:600':''}" onchange="const e=W().earliest=W().earliest||{};if(+this.value)e['${p.id}']=+this.value;else delete e['${p.id}'];save();render()">${['Any day','From Tue','From Wed','From Thu','Fri only'].map((t,i)=>`<option value="${i}" ${((w.earliest||{})[p.id]||0)===i?'selected':''}>${t}</option>`).join('')}</select><span class="seg" title="Pick the day(s) for this week" style="margin:0;flex-wrap:nowrap">${['M','T','W','Th','F'].map((t,d)=>{const on=((w.wantDays||{})[p.id]||[]).includes(d);return `<button style="padding:2px 6px;font-size:11px;min-width:24px" class="${on?'on':''}" ${w.daysOff[d]?'disabled':''} onclick="pickDay('${p.id}',${d})">${t}</button>`}).join('')}</span>`:''}
+    h+=`<div class="pwrow" style="display:flex;gap:8px;align-items:center;margin:3px 0"><label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);font-weight:500;margin:0;flex:1"><input type="checkbox" style="width:auto" ${w.inWeek[p.id]?'checked':''} onchange="W().inWeek['${p.id}']=this.checked;save();render()"> ${esc(p.name)} ${bldgBadge(BG[p.id])} ${prefPills(p,weekFirstKind(p)?{kind:weekFirstKind(p)}:null)} <span class="m">${esc(townOf(p))}${p.lat==null?' · ⚠ no map pin':''}${((w.notTimes||{})[p.id]||[]).map(x=>` · <span style="color:#9a3b2b">⛔ ${DAYS[x.day]} ${m2t(t2m(x.start))}–${m2t(t2m(x.end))} (this week) <a href="#" style="color:#9a3b2b;text-decoration:none" onclick="W().notTimes['${p.id}']=W().notTimes['${p.id}'].filter(y=>y!==W().notTimes['${p.id}'][${(w.notTimes[p.id]||[]).indexOf(x)}]);save();render();return false">✕</a></span>`).join('')}</span></label>${w.inWeek[p.id]?`<select title="Earliest day this week" style="width:auto;padding:2px 4px;font-size:12px;${(w.earliest||{})[p.id]?'background:#fff4d6;border-color:#d4a000;font-weight:600':''}" onchange="const e=W().earliest=W().earliest||{};if(+this.value)e['${p.id}']=+this.value;else delete e['${p.id}'];save();render()">${['Any day','From Tue','From Wed','From Thu','Fri only'].map((t,i)=>`<option value="${i}" ${((w.earliest||{})[p.id]||0)===i?'selected':''}>${t}</option>`).join('')}</select><span class="seg" title="Pick the day(s) for this week" style="margin:0;flex-wrap:nowrap">${['M','T','W','Th','F'].map((t,d)=>{const on=((w.wantDays||{})[p.id]||[]).includes(d);return `<button style="padding:2px 6px;font-size:11px;min-width:24px" class="${on?'on':''}" ${w.daysOff[d]?'disabled':''} onclick="pickDay('${p.id}',${d})">${t}</button>`}).join('')}</span>`:''}
       ${locks.map(v=>`<span class="pill fx" style="font-size:12px">📌 ${DAYS[v.day]} ${m2t(t2m(v.pinTime))} <a href="#" onclick="unlockVisit('${v.id}');return false" style="color:#7a5c00;text-decoration:none">✕</a></span>`).join('')}
       <button style="padding:3px 8px;font-size:12px" title="Lock in a time they already have" onclick="UI.lockOpen=UI.lockOpen==='${p.id}'?null:'${p.id}';render()">📌 Lock time</button></div>`;
     if(UI.lockOpen===p.id){const fk=firstKind(p);const hadFirst=w.visits.some(v=>v.pid===p.id&&v.kind!=='routine');
@@ -1680,26 +1706,28 @@ function byGroup(a,b){const g=p=>p.needsEval?0:4-p.freq;return g(a)-g(b)||a.name
 
 // ======================= PATIENTS =======================
 function renderPatients(m){const q=UI.search.toLowerCase().trim();const match=p=>!q||(p.name+' '+p.address+' '+p.phone).toLowerCase().includes(q);
-  let h=`<div class="grid"><div class="panel" style="max-height:80vh;overflow:auto"><input id="srch" placeholder="🔍 Search name, street, town, phone…" value="${esc(UI.search)}" oninput="UI.search=this.value;renderPatientsList()"><div class="seg" id="pfilt" style="margin-top:6px;flex-wrap:nowrap;gap:3px"></div><div id="plist"></div></div>
-  <div class="panel" id="prof"></div><div class="panel" id="addp"></div></div>`;
-  m.innerHTML=h;renderPatientsList();renderProfile();renderAdd()}
+  const ph=isPhone(),sel=ph&&P(UI.selPid);
+  let h=`<div class="grid"><div class="panel ${sel||(ph&&UI.addOpen)?'phide':''}" style="max-height:${ph?'none':'80vh'};overflow:auto">${ph?`<button class="g" style="width:100%;margin-bottom:8px;font-size:16px;padding:11px" onclick="UI.selPid=null;UI.addOpen=true;render();window.scrollTo(0,0)">＋ Add patient</button>`:''}<input id="srch" placeholder="🔍 Search name, street, town, phone…" value="${esc(UI.search)}" oninput="UI.search=this.value;renderPatientsList()"><div class="seg" id="pfilt" style="margin-top:6px;flex-wrap:nowrap;gap:3px"></div><div id="plist"></div></div>
+  <div class="panel ${ph&&!sel?'phide':''}" id="prof"></div><div class="panel ${ph&&(sel||!UI.addOpen)?'phide':''}" id="addp"></div></div>`;
+  m.innerHTML=h;renderPatientsList();renderProfile();renderAdd();if(ph&&UI.addOpen&&!sel){const a=document.getElementById('addp');a.insertAdjacentHTML('afterbegin',`<button style="margin-bottom:10px;font-size:15px" onclick="UI.addOpen=false;render();window.scrollTo(0,0)">‹ All patients</button>`)}}
 function renderPatientsList(){const q=UI.search.toLowerCase().trim();const F=UI.patFilter||'active';
   const cnt=st=>S.patients.filter(p=>st==='all'||p.status===st).length;
   const fe=document.getElementById('pfilt');if(fe){fe.innerHTML=[['active','Active'],['hold','On hold'],['discharged','Discharged'],['all','All']].map(([k,t])=>`<button class="${F===k?'on':''}" onclick="UI.patFilter='${k}';renderPatientsList()" style="font-size:11.5px;padding:4px 7px">${t} ${cnt(k)}</button>`).join('')}const match=p=>!q||(p.name+' '+p.address+' '+p.phone).toLowerCase().includes(q);
   const act=S.patients.filter(p=>p.status==='active'&&match(p));
-  if(F!=='active'){const item0=p=>`<div class="card" style="cursor:pointer;${UI.selPid===p.id?'border-color:#2f6f8f;background:#eef5f8':''};${p.status==='discharged'?'opacity:.75':''}" onclick="UI.selPid=UI.selPid==='${p.id}'?null:'${p.id}';renderPatientsList();renderProfile()"><span class="n">${esc(p.name)}</span>${prefPills(p)}${p.status!=='active'?`<span class="pill hold">${p.status==='hold'?'ON HOLD':'DISCHARGED'}</span>`:''}<div class="m">${esc(townOf(p)||p.address)}</div></div>`;
+  if(F!=='active'){const item0=p=>`<div class="card" style="cursor:pointer;${UI.selPid===p.id?'border-color:#2f6f8f;background:#eef5f8':''};${p.status==='discharged'?'opacity:.75':''}" onclick="openPatient('${p.id}')"><span class="n">${esc(p.name)}</span>${prefPills(p)}${p.status!=='active'?`<span class="pill hold">${p.status==='hold'?'ON HOLD':'DISCHARGED'}</span>`:''}<div class="m">${esc(townOf(p)||p.address)}</div></div>`;
     const L2=S.patients.filter(p=>(F==='all'||p.status===F)&&match(p)).sort((a,b)=>a.name.localeCompare(b.name));
     document.getElementById('plist').innerHTML=L2.length?L2.map(item0).join(''):`<p class="m">No ${F==='hold'?'patients on hold':F==='discharged'?'discharged patients':'patients'}${q?' match that search':''}.</p>`;return}const groups=[['New · eval / SOC / N/A',act.filter(p=>p.needsEval)],['3× a week',act.filter(p=>!p.needsEval&&p.freq===3)],['2× a week',act.filter(p=>!p.needsEval&&p.freq===2)],['1× a week',act.filter(p=>!p.needsEval&&p.freq===1)]];
-  let h='';const item=p=>`<div class="card" style="cursor:pointer;${UI.selPid===p.id?'border-color:#2f6f8f;background:#eef5f8':(UI.justAdded===p.id?'border-color:#2f8f6a;background:#eaf6ef':'')};${p.status==='discharged'?'opacity:.65':''}" onclick="UI.selPid=UI.selPid==='${p.id}'?null:'${p.id}';renderPatientsList();renderProfile()"><span class="n">${esc(p.name)}</span>${prefPills(p)}${p.status!=='active'?`<span class="pill hold">${p.status.toUpperCase()}</span>`:''}<div class="m">${esc(townOf(p)||p.address)}${p.lat==null?' · ⚠ no pin':''}</div></div>`;
+  let h='';const item=p=>`<div class="card" style="cursor:pointer;${UI.selPid===p.id?'border-color:#2f6f8f;background:#eef5f8':(UI.justAdded===p.id?'border-color:#2f8f6a;background:#eaf6ef':'')};${p.status==='discharged'?'opacity:.65':''}" onclick="openPatient('${p.id}')"><span class="n">${esc(p.name)}</span>${prefPills(p)}${p.status!=='active'?`<span class="pill hold">${p.status.toUpperCase()}</span>`:''}<div class="m">${esc(townOf(p)||p.address)}${p.lat==null?' · ⚠ no pin':''}</div></div>`;
   groups.forEach(([n,l])=>{if(l.length){h+=`<div class="sec">${n} · ${l.length}</div>`;l.sort((a,b)=>a.name.localeCompare(b.name)).forEach(p=>h+=item(p))}});
   const hold=S.patients.filter(p=>p.status==='hold'&&match(p)),dis=S.patients.filter(p=>p.status==='discharged'&&match(p));
   if(hold.length){h+=`<div class="sec click" onclick="UI.showHold=!UI.showHold;renderPatientsList()">On hold · ${hold.length} ${UI.showHold||q?'▾':'▸'}</div>`;if(UI.showHold||q)hold.forEach(p=>h+=item(p))}
   if(dis.length){h+=`<div class="sec click" style="color:#a0acaf" onclick="UI.showDisch=!UI.showDisch;renderPatientsList()">Discharged · ${dis.length} ${UI.showDisch||q?'▾':'▸ (hidden unless searched)'}</div>`;if(UI.showDisch||q)dis.forEach(p=>h+=item(p))}
   if(!h)h='<p class="m">No patients found.</p>';document.getElementById('plist').innerHTML=h}
 
+function openPatient(id){if(isPhone()){UI.selPid=id;UI.addOpen=false;render();window.scrollTo(0,0);return}UI.selPid=UI.selPid===id?null:id;renderPatientsList();renderProfile()}
 function renderProfile(){const el=document.getElementById('prof');const p=P(UI.selPid);
-  if(!p){el.innerHTML=`<div class="m" style="text-align:center;margin-top:40px">Tap a patient on the left to see their details.</div>`;return}
-  el.innerHTML=patientForm(p,'edit')+bookAheadHtml(p);wireForm(p,'edit')}
+  if(!p){el.innerHTML=`<div class="m" style="text-align:center;margin-top:40px">Tap a patient on the list to see their details.</div>`;return}
+  el.innerHTML=(isPhone()?`<button style="margin-bottom:10px;font-size:15px" onclick="UI.selPid=null;render();window.scrollTo(0,0)">‹ All patients</button>`:'')+patientForm(p,'edit')+bookAheadHtml(p);wireForm(p,'edit')}
 function upcomingBooked(pid){const today=mondayOf(new Date());const L=[];Object.entries(S.weeks).forEach(([ws,w])=>{if(ws<today)return;w.visits.forEach(v=>{if(v.pid===pid&&v.pinned&&v.day!=null)L.push({ws,v,date:dayOfWeek(ws,v.day)})})});return L.sort((a,b)=>a.date-b.date)}
 function bookAheadHtml(p){if(p.status!=='active')return'';const up=upcomingBooked(p.id);const first=firstKind(p);
   return `<div class="sec" style="font-size:12px;color:var(--ink);margin-top:16px">📌 Book ahead</div><div class="help">Lock in a visit on a specific day and time, even weeks out. The planner builds around it.</div>
@@ -1776,7 +1804,7 @@ function wireForm(p,mode){const root=document.getElementById(mode==='add'?'addp'
   root.querySelectorAll('[data-status]').forEach(b=>b.addEventListener('click',()=>{p.status=b.dataset.status;const w=W();if(p.status!=='active'){w.inWeek[p.id]=false;const n=w.visits.length;w.visits=w.visits.filter(v=>v.pid!==p.id);if(n!==w.visits.length)toast('Removed from this week')}else w.inWeek[p.id]=true;save();renderProfile();renderPatientsList()}));
   const sv=root.querySelector('[data-save]');if(sv)sv.addEventListener('click',async()=>{if(!p.name.trim()){toast('Add a name');return}
     if(p.lat==null&&p.address.trim()){const r=await geocode(p.address,1);if(r[0]){p.lat=r[0].lat;p.lon=r[0].lon}}
-    S.patients.push(p);W().inWeek[p.id]=true;save();UI.selPid=null;UI.justAdded=p.id;setTimeout(()=>{UI.justAdded=null},2500);UI.draft=null;toast(p.lat==null?'Saved, but the address isn\'t on the map yet':'Saved ✓ pin added');renderPatients(document.getElementById('main'));window.scrollTo({top:0,behavior:'smooth'})})}
+    S.patients.push(p);W().inWeek[p.id]=true;save();UI.selPid=null;UI.justAdded=p.id;UI.addOpen=false;if(isPhone())setTimeout(()=>{render();window.scrollTo(0,0)},0);setTimeout(()=>{UI.justAdded=null},2500);UI.draft=null;toast(p.lat==null?'Saved, but the address isn\'t on the map yet':'Saved ✓ pin added');renderPatients(document.getElementById('main'));window.scrollTo({top:0,behavior:'smooth'})})}
 
 let sugT=null;
 function suggest(inp,p,root){clearTimeout(sugT);const box=root.querySelector('[data-sugg]');if(inp.value.trim().length<5){box.innerHTML='';return}
