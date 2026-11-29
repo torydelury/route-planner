@@ -2480,7 +2480,7 @@ function setStatus(vid,s){const w=W();const v=w.visits.find(x=>x.id===vid);if(!v
   UI.lastAct={vid,v:clone(v),idx:w.visits.indexOf(v),lastSeen:p0.lastSeen,ws:S.curWeek};const when=v.day!=null?`${dayDate(v.day).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}${st0?' · '+m2t(st0.start):''}`:'';
   v.status=s;if(s==='skip'){v.day=null;w.visits=w.visits.filter(x=>x!==v)}
   if(s==='noanswer'){/* move to end of queue naturally */}
-  if(s==='confirmed'){const p=P(v.pid);p.lastSeen=ymd(dayDate(v.day));if(v.day!=null){const st=simulate(v.day,dayVisits(v.day,w),w).stops.find(z=>z.v===v);if(st&&!v.pinned){v.pinned=true;v.pinTime=hhmm(st.start);v.pinSrc='booked';v.fromCall=true}}}UI.txtTo=null;UI.txtDraft=null;UI.callPick=null;save();window.scrollTo(0,0);render();flashResult(s,p0.name,when)}
+  if(s==='confirmed'){const p=P(v.pid);p.lastSeen=ymd(dayDate(v.day));if(v.day!=null){const st=simulate(v.day,dayVisits(v.day,w),w).stops.find(z=>z.v===v);if(st&&!v.pinned){v.pinned=true;v.pinTime=hhmm(st.start);v.pinSrc='booked';v.fromCall=true}else if(v.pinned&&!isBooked(v)){if(!v.pinTime&&st)v.pinTime=hhmm(st.start);v.pinSrc='booked';v.fromCall=true}}}UI.txtTo=null;UI.txtDraft=null;UI.callPick=null;save();window.scrollTo(0,0);render();flashResult(s,p0.name,when)}
 function flashResult(s,name,when){const L={confirmed:['✅','Confirmed','#2f8f6a'],noanswer:['📵','No answer. Try again later','#5b6b70'],skip:['✖','Off this week','#9a3b2b']}[s];if(!L)return;
   let el=document.getElementById('flash');if(!el){el=document.createElement('div');el.id='flash';document.body.appendChild(el)}
   const next=document.querySelector('.callcard .panel div[style*="font-size:22px"]');
@@ -2544,7 +2544,7 @@ function planJSON(){return JSON.stringify(S,null,1)}
 // copy what was done on one device (call results, texted, done, phone-number notes) into the other device's plan
 function carryResults(dst,src){let n=0;const rank={pending:0,noanswer:1,confirmed:2};
   Object.entries(src.weeks||{}).forEach(([wk,sw])=>{const dw=(dst.weeks||{})[wk];if(!dw)return;(sw.visits||[]).forEach(sv=>{const dv=(dw.visits||[]).find(v=>v.id===sv.id);if(!dv)return;
-    if((rank[sv.status]||0)>(rank[dv.status]||0)){dv.status=sv.status;n++;if(sv.pinned&&sv.pinSrc==='booked'&&!dv.pinned){dv.pinned=true;dv.pinTime=sv.pinTime;dv.pinSrc='booked';if(sv.fromCall)dv.fromCall=true}}
+    if((rank[sv.status]||0)>(rank[dv.status]||0)){dv.status=sv.status;n++;if(sv.pinned&&sv.pinSrc==='booked'&&!(dv.pinned&&dv.pinSrc==='booked')){dv.pinned=true;dv.pinTime=sv.pinTime;dv.pinSrc='booked';if(sv.fromCall)dv.fromCall=true}}
     if(sv.texted&&!dv.texted){dv.texted=sv.texted;n++}if(sv.done&&!dv.done){dv.done=sv.done;n++}})});
   (src.patients||[]).forEach(sp=>{const dp=(dst.patients||[]).find(p=>p.id===sp.id);if(!dp)return;
     ['noText','phoneWho','phoneNote'].forEach(k=>{if(sp[k]&&!dp[k]){dp[k]=sp[k];n++}});
@@ -2755,6 +2755,7 @@ document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{UI.
 document.getElementById('prevWk').onclick=()=>{const d=parseYmd(S.curWeek);d.setDate(d.getDate()-7);S.curWeek=ymd(d);save();render()};
 document.getElementById('nextWk').onclick=()=>{const d=parseYmd(S.curWeek);d.setDate(d.getDate()+7);S.curWeek=ymd(d);save();render()};
 (function(){const t=new Date();let cur=mondayOf(t);if(t.getDay()===0||t.getDay()===6){const d=parseYmd(cur);d.setDate(d.getDate()+7);cur=ymd(d)}if(S.curWeek<cur)S.curWeek=cur})();
+if(!S.migConfirmBooked1){Object.values(S.weeks).forEach(w=>(w.visits||[]).forEach(v=>{if(v.status==='confirmed'&&v.day!=null&&!(v.pinned&&v.pinSrc==='booked')){if(!v.pinTime){const st=simulate(v.day,(w.visits||[]).filter(x=>x.day===v.day).sort((a,b)=>a.order-b.order),w).stops.find(z=>z.v===v);if(st)v.pinTime=hhmm(st.start)}if(v.pinTime){v.pinned=true;v.pinSrc='booked';v.fromCall=true}}}));S.migConfirmBooked1=true;save()}
 if(S.migCallReset1129==='pending'){resetCalls('2026-11-30',true);S.migCallReset1129=true;save()}
   if(location.hash==='#use-fake-patients'){history.replaceState(null,'',location.pathname);
     if(confirm('Switch THIS computer to fake practice patients?\n\nAll real patients, schedules and settings saved in Chrome on this computer will be erased from this computer.')&&confirm('Last check: erase the real patient data from this computer and load fake patients?')){
