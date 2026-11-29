@@ -1503,7 +1503,7 @@ function renderWeek(m){const w=W();const home=S.settings.home;tidyVisits(w);fixE
   const showAll=S.settings.showAllOnMap!==false;
   h+=`<span class="chip ${showAll?'on':''}" style="${showAll?'background:#5b6b70':''}" title="Show or hide everyone else on the map" onclick="S.settings.showAllOnMap=${!showAll};save();render()">👥 ${showAll?'Showing all patients':'Only scheduled'}</span>`;
   h+=`<span style="flex:1"></span><button class="p" onclick="UI.talkOpen=!UI.talkOpen;render()">🎤 Talk through changes</button> ${isPhone()?'':'<button onclick="sendToPhone()">📲 Send to phone</button>'} ${w.built?`<button onclick="if(confirm('Rebuild the whole week? Manual changes will be replaced.')){buildWeek().then(render)}">⚡ Rebuild week</button>`:''}</div>`;
-  if(!ph&&UI.airdropHelp)h+=syncBar();
+  if(!ph&&macSyncOpen())h+=syncBar();
   h+=reviewPanel();if(!ph)h+=issuePanel(w);if(UI.talkOpen)h+=talkPanel();
   if(ph)h+=`<div id="map"></div>${UI.selDay!=null?`<div class="sec" style="margin-top:14px">Move visits between days</div>${selBar()}<div class="board" id="board"></div>`:''}`;
   else h+=`<div class="layout"><div id="map"></div>${UI.selDay!=null?`<div class="side" id="side"></div>`:''}</div>${selBar()}<div class="board" id="board"></div>`;
@@ -2552,24 +2552,53 @@ function carryResults(dst,src){let n=0;const rank={pending:0,noanswer:1,confirme
   return n}
 function readPlanFile(cb){const inp=document.createElement('input');inp.type='file';inp.accept='.json,application/json';inp.onchange=()=>{const f=inp.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{let o=null;try{o=JSON.parse(r.result)}catch(e){}if(!o||!o.settings||!Array.isArray(o.patients)){toast("That file isn't a Route Planner file");return}cb(o,f)};r.readAsText(f)};inp.click()}
+const fmtStamp=t=>new Date(t).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 // PHONE: take the Mac's plan, keep what was done on this phone
-function getFromMac(){readPlanFile((inc,f)=>{const out=JSON.parse(JSON.stringify(inc));const kept=carryResults(out,S);const keepMaps=S.settings.mapsApp;
-  S=Object.assign(defaults(),out);if(keepMaps)S.settings.mapsApp=keepMaps;S.lastFromMac=Date.now();S.syncFile=f.name;save();try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+function getFromMac(){readPlanFile((inc,f)=>{
+  if(inc.macSentAt&&S.lastMacSentAt&&inc.macSentAt<S.lastMacSentAt&&!confirm(`This is an OLDER copy from the Mac (sent ${fmtStamp(inc.macSentAt)}) than the one you already have (sent ${fmtStamp(S.lastMacSentAt)}). Load it anyway?`))return;
+  const out=JSON.parse(JSON.stringify(inc));const kept=carryResults(out,S);const keepMaps=S.settings.mapsApp;
+  S=Object.assign(defaults(),out);if(keepMaps)S.settings.mapsApp=keepMaps;S.lastFromMac=Date.now();S.lastMacSentAt=inc.macSentAt||Date.now();S.syncFile=f.name;save();try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
   UI.callDay=null;UI.routeDay=null;render();toast(`Updated from the Mac ✓${kept?` · kept ${kept} thing${kept>1?'s':''} you did on this phone`:''}. You can delete the file from Files → Downloads now.`)})}
-// PHONE: send this phone's results back (share sheet: Save to Files / AirDrop)
-async function sendToMac(){const name='route-planner-from-phone.json';const file=new File([planJSON()],name,{type:'application/json'});S.lastToMac=Date.now();save();
+// PHONE: send this phone's results back (share sheet → AirDrop)
+const FOR_PHONE='AAA ROUTE PLANNER FOR PHONE.json',FROM_PHONE='AAA ROUTE PLANNER FROM PHONE.json';
+const FOR_RE=/^(aaa route planner for phone|route-planner-for-phone).*\.json$/i,FROM_RE=/^(aaa route planner from phone|route-planner-from-phone).*\.json$/i;
+async function sendToMac(){S.phoneSentAt=Date.now();S.lastToMac=Date.now();save();const file=new File([planJSON()],FROM_PHONE,{type:'application/json'});
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Route Planner (from phone)'});toast('Pick AirDrop → the Mac. Then on the Mac: 📥 Get results from phone');return}}catch(e){if(e&&e.name==='AbortError')return}
-  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click();toast('Saved. AirDrop it to the Mac')}
-// MAC: save the plan file to Downloads, then AirDrop it to the phone
-async function sendToPhone(){S.lastToPhone=Date.now();const name='route-planner-for-phone.json';const file=new File([planJSON()],name,{type:'application/json'});save();
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=FROM_PHONE;a.click();toast('Saved. AirDrop it to the Mac')}
+// MAC: one sync file at the top of Downloads (Downloads folder granted once), saved over each time; old copies cleaned up
+async function dirOK(h,ask){try{if((await h.queryPermission({mode:'readwrite'}))==='granted')return true;if(ask)return (await h.requestPermission({mode:'readwrite'}))==='granted'}catch(e){}return false}
+async function cleanDir(dl,re,keep){let n=0;try{const names=[];for await(const [nm,h] of dl.entries())if(h.kind==='file'&&re.test(nm)&&nm!==keep)names.push(nm);for(const nm of names){try{await dl.removeEntry(nm);n++}catch(e){}}}catch(e){}return n}
+async function getDl(action){if(!window.showDirectoryPicker)return null;let dl=null;try{dl=await idbGet('dlDir')}catch(e){}
+  if(!dl){UI.dlSetup=action;render();return false}
+  if(!(await dirOK(dl,true))){UI.dlSetup=action;render();toast('Pick the Downloads folder again');return false}return dl}
+async function sendToPhone(){S.macSentAt=Date.now();S.lastToPhone=Date.now();save();const file=new File([planJSON()],FOR_PHONE,{type:'application/json'});UI.airdropHelp=false;UI.sendDone=false;
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Route Planner (for phone)'});render();toast('Pick AirDrop → her iPhone. Then on the phone: 📥 Get latest from Mac');return}}catch(e){if(e&&e.name==='AbortError')return}
-  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click();UI.airdropHelp=true;render()}
-// MAC: bring the phone's call results back
-function getFromPhone(){readPlanFile(inc=>{const n=carryResults(S,inc);S.lastFromPhone=Date.now();save();render();toast((n?`Got ${n} update${n>1?'s':''} from the phone ✓`:'Nothing new from the phone')+'. You can delete that file from Downloads now.')})}
+  const dl=await getDl('send');if(dl===false)return;
+  if(dl){await writeForPhone(dl);return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=FOR_PHONE;a.click();UI.airdropHelp=true;render()}
+async function writeForPhone(dl){try{const fh=await dl.getFileHandle(FOR_PHONE,{create:true});const w=await fh.createWritable();await w.write(planJSON());await w.close()}
+  catch(e){try{await idbSet('dlDir',null)}catch(x){}UI.dlSetup='send';render();toast("Couldn't save to Downloads. Pick it again");return}
+  const cleaned=await cleanDir(dl,FOR_RE,FOR_PHONE);UI.dlSetup=false;UI.sendDone=true;render();toast('Saved for the phone ✓'+(cleaned?` · cleaned up ${cleaned} old cop${cleaned>1?'ies':'y'}`:''))}
+// MAC: read the newest results file from Downloads, then delete the results copies
+function importFromPhone(inc){if(inc.phoneSentAt&&S.lastPhoneSentAt&&inc.phoneSentAt<S.lastPhoneSentAt&&!confirm(`This is an OLDER copy from the phone (sent ${fmtStamp(inc.phoneSentAt)}) than the one you already loaded (sent ${fmtStamp(S.lastPhoneSentAt)}). Load it anyway?`))return null;
+  const n=carryResults(S,inc);S.lastFromPhone=Date.now();if(inc.phoneSentAt)S.lastPhoneSentAt=inc.phoneSentAt;save();render();return n}
+function getFromPhoneFile(){readPlanFile(inc=>{const n=importFromPhone(inc);if(n==null)return;toast((n?`Got ${n} update${n>1?'s':''} from the phone ✓`:'Nothing new from the phone')+'. You can delete that file from Downloads now.')})}
+async function getFromPhone(){const dl=await getDl('get');if(dl===false)return;if(!dl){getFromPhoneFile();return}await readFromDownloads(dl)}
+async function readFromDownloads(dl){let best=null;try{for await(const [nm,h] of dl.entries()){if(h.kind!=='file'||!FROM_RE.test(nm))continue;const f=await h.getFile();if(!best||f.lastModified>best.lastModified)best=f}}catch(e){toast("Couldn't read Downloads. Use 'or pick a file'");return}
+  UI.dlSetup=false;if(!best){render();toast('No results file in Downloads yet. AirDrop it from the phone first.');return}
+  let inc=null;try{inc=JSON.parse(await best.text())}catch(e){}if(!inc||!inc.settings||!Array.isArray(inc.patients)){toast("That file isn't a Route Planner file");return}
+  const n=importFromPhone(inc);if(n==null)return;const cleaned=await cleanDir(dl,FROM_RE,null);
+  toast((n?`Got ${n} update${n>1?'s':''} from the phone ✓`:'Nothing new from the phone')+(cleaned?` · removed ${cleaned} results file${cleaned>1?'s':''} from Downloads`:''))}
+async function pickDlDir(){const act=UI.dlSetup;try{const dl=await window.showDirectoryPicker({id:'rp-dl',startIn:'downloads',mode:'readwrite'});await idbSet('dlDir',dl);UI.dlSetup=false;if(act==='send')await writeForPhone(dl);else await readFromDownloads(dl)}catch(e){if(e&&e.name!=='AbortError')toast('Could not use that folder')}}
+function macSyncBanner(){const btn='padding:2px 8px;font-size:12px';
+  if(UI.dlSetup)return `<div class="banner" style="font-size:14px"><b>One-time setup:</b> pick your <b>Downloads</b> folder. This lets the app keep exactly <b>one</b> sync file there (at the very top, named AAA ROUTE PLANNER…) and clean up old copies by itself. <div class="row" style="gap:6px;margin-top:6px"><button class="p" onclick="pickDlDir()">Choose Downloads</button>${UI.dlSetup==='get'?`<button style="${btn}" onclick="UI.dlSetup=false;getFromPhoneFile()">Pick a file instead</button>`:''}<button style="${btn}" onclick="UI.dlSetup=false;render()">Cancel</button></div></div>`;
+  if(UI.sendDone||UI.airdropHelp)return `<div class="banner" style="font-size:14px"><b>✓ Saved to the top of Downloads as AAA ROUTE PLANNER FOR PHONE.</b> AirDrop it: <b>Finder → Downloads</b> → right-click it → <b>Share</b> → <b>AirDrop</b> → her iPhone. Then on the phone tap <b>📥 Get latest from Mac</b>. <button style="${btn}" onclick="UI.sendDone=false;UI.airdropHelp=false;render()">Got it</button></div>`;
+  return ''}
+function macSyncOpen(){return !!(UI.sendDone||UI.dlSetup||UI.airdropHelp)}
 const VOICE_RULE=`<div class="help" style="margin:6px 0;padding:6px 8px;background:#fff6e0;border:1px solid #f0d58a;border-radius:8px">🔒 <b>Don't say diagnoses or health details out loud here</b> (like "she has diabetes"). Why: voice typing sends your voice to ${/Chrome/.test(navigator.userAgent)&&!/Edg/.test(navigator.userAgent)&&!isPhone()?'Google':'Apple'} to turn it into words, so anything you say leaves this computer. Names, times and days are fine. Type health notes by hand instead.</div>`;
 const agoTxt=t=>{if(!t)return'never';const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'})}
-function syncBar(){if(SAMPLE)return '';return isPhone()?`<div class="row" style="gap:6px;margin:0 0 8px;flex-wrap:wrap"><button class="p" style="flex:1" onclick="getFromMac()">📥 Get latest from Mac</button><button style="flex:1" onclick="sendToMac()">📤 Send to Mac</button></div><div class="m" style="text-align:center;margin:-4px 0 8px;font-size:12px">Last from Mac: ${agoTxt(S.lastFromMac)}</div>`
-  :(UI.airdropHelp?`<div class="banner" style="font-size:14px"><b>📲 Now AirDrop it to her iPhone:</b> open your <b>Downloads</b> folder, right-click <b>route-planner-for-phone.json</b> → <b>Share</b> → <b>AirDrop</b> → her iPhone. On the phone, it saves to Files. Then in the phone app tap <b>📥 Get latest from Mac</b> and pick it from <b>Downloads</b>. <button style="padding:2px 8px;font-size:12px" onclick="UI.airdropHelp=false;render()">Got it</button></div>`:'')+`<div class="row" style="gap:6px;margin:0 0 8px;flex-wrap:wrap;justify-content:center"><button class="p" onclick="sendToPhone()">📲 Send to phone</button><button onclick="getFromPhone()">📥 Get results from phone</button><span class="m" style="font-size:12px">sent ${agoTxt(S.lastToPhone)} · results ${agoTxt(S.lastFromPhone)}</span></div>`}
+function syncBar(){if(SAMPLE)return '';return isPhone()?`<div class="row" style="gap:6px;margin:0 0 8px;flex-wrap:wrap"><button class="p" style="flex:1" onclick="getFromMac()">📥 Get latest from Mac</button><button style="flex:1" onclick="sendToMac()">📤 Send to Mac</button></div><div class="m" style="text-align:center;margin:-4px 0 8px;font-size:12px">Last from Mac: ${agoTxt(S.lastFromMac)} · pick <b>AAA ROUTE PLANNER FOR PHONE</b> (top of Recents/Downloads)</div>`
+  :macSyncBanner()+`<div class="row" style="gap:6px;margin:0 0 8px;flex-wrap:wrap;justify-content:center"><button class="p" onclick="sendToPhone()">📲 Send to phone</button><button onclick="getFromPhone()">📥 Get results from phone</button><a href="#" class="m" style="font-size:12px" onclick="getFromPhoneFile();return false">(or pick a file)</a><span class="m" style="font-size:12px">sent ${agoTxt(S.lastToPhone)} · results ${agoTxt(S.lastFromPhone)}</span></div>`}
 
 // ======================= SETTINGS =======================
 function growTA(el){if(!isPhone())return;el.style.height='auto';el.style.overflow='hidden';el.style.height=(el.scrollHeight+2)+'px'}
