@@ -728,6 +728,12 @@ a.big{display:block;text-align:center;text-decoration:none;border-radius:10px;fo
 .num{display:inline-block;min-width:20px;height:20px;border-radius:10px;color:#fff;text-align:center;font-size:12px;line-height:20px;font-weight:800;margin-right:5px}
 table{border-collapse:collapse;width:100%}td,th{padding:5px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}
 .help{font-size:12px;color:var(--mut);line-height:1.45}
+body.locked main,body.locked .tabbar,body.locked .bar>*:not(.logo){visibility:hidden}
+#lock{position:fixed;inset:0;z-index:5000;background:#1f2a2e;color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
+body.locked #lock{display:flex}
+#lock .dots{display:flex;gap:14px;margin:18px 0}#lock .dots span{width:16px;height:16px;border-radius:8px;border:2px solid #fff}#lock .dots span.on{background:#fff}
+#lock .pad{display:grid;grid-template-columns:repeat(3,72px);gap:14px}#lock .pad button{height:72px;border-radius:36px;background:rgba(255,255,255,.14);color:#fff;font-size:28px;font-weight:500}
+#lock .pad button:active{background:rgba(255,255,255,.35)}#lock .shake{animation:shake .35s}@keyframes shake{25%{transform:translateX(-10px)}75%{transform:translateX(10px)}}
 #flash{position:fixed;inset:0;z-index:4000;background:rgba(20,30,33,.45);display:none;align-items:center;justify-content:center;padding:20px}
 #flash.show{display:flex;animation:fadein .15s}
 .flashcard{background:#fff;border-radius:18px;padding:22px 22px 16px;text-align:center;max-width:340px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.3);animation:pop .25s ease-out}
@@ -784,7 +790,7 @@ table{border-collapse:collapse;width:100%}td,th{padding:5px;border-bottom:1px so
 </div>
 <main id="main"></main>
 <nav class="tabbar"><button class="tab" data-tab="patients"><b>👥</b>Patients</button><button class="tab" data-tab="week"><b>📅</b>Week</button><button class="tab" data-tab="calls"><b>📞</b>Calls</button><button class="tab" data-tab="route"><b>🚗</b>Route</button></nav>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast"></div><div id="lock"></div>
 
 <script>/* @preserve
  * Leaflet 1.9.4, a JS library for interactive maps. https://leafletjs.com
@@ -1489,7 +1495,8 @@ function renderWeek(m){const w=W();const home=S.settings.home;tidyVisits(w);fixE
     h+=`<span class="chip ${on?'on':''}" style="${on?'background:'+DAYCOL[d]:'color:'+DAYCOL[d]}" onclick="UI.selDay=${d};render()">${DAYS[d]} ${fmtDate(dayDate(d))}${w.daysOff[d]?' · off':area?' · '+esc(area):''}</span>`}
   const showAll=S.settings.showAllOnMap!==false;
   h+=`<span class="chip ${showAll?'on':''}" style="${showAll?'background:#5b6b70':''}" title="Show or hide everyone else on the map" onclick="S.settings.showAllOnMap=${!showAll};save();render()">👥 ${showAll?'Showing all patients':'Only scheduled'}</span>`;
-  h+=`<span style="flex:1"></span><button class="p" onclick="UI.talkOpen=!UI.talkOpen;render()">🎤 Talk through changes</button> ${isPhone()?'':'<button onclick="sendToPhone()">📲 Send to phone</button>'} ${w.built?`<button onclick="if(confirm('Rebuild the whole week? Manual changes will be replaced.')){buildWeek().then(render)}">⚡ Rebuild week</button> <button onclick="exportICS()">📅 Add to Apple Calendar</button>`:''}</div>`;
+  h+=`<span style="flex:1"></span><button class="p" onclick="UI.talkOpen=!UI.talkOpen;render()">🎤 Talk through changes</button> ${isPhone()?'':'<button onclick="sendToPhone()">📲 Send to phone</button>'} ${w.built?`<button onclick="if(confirm('Rebuild the whole week? Manual changes will be replaced.')){buildWeek().then(render)}">⚡ Rebuild week</button>`:''}</div>`;
+  if(!ph&&UI.airdropHelp)h+=syncBar();
   h+=reviewPanel();if(!ph)h+=issuePanel(w);if(UI.talkOpen)h+=talkPanel();
   if(ph)h+=`<div id="map"></div>${UI.selDay!=null?`<div class="sec" style="margin-top:14px">Move visits between days</div>${selBar()}<div class="board" id="board"></div>`:selBar()}`;
   else h+=`<div class="layout"><div id="map"></div>${UI.selDay!=null?`<div class="side" id="side"></div>`:''}</div>${selBar()}<div class="board" id="board"></div>`;
@@ -1586,10 +1593,9 @@ function drawBoard(){const w=W(),cap=S.settings.unitsPerDay;let h='';
 function contactTag(){return (S.settings.contactTag||'ADV').trim()}
 function vcEsc(t){return String(t||'').replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/([,;])/g,'\\$1')}
 function vcardFor(p){const tag=contactTag();const nm=p.name.trim().split(/\s+/);const first=nm.length>1?nm.slice(0,-1).join(' '):nm[0];const last=nm.length>1?nm[nm.length-1]:'';
-  const L=['BEGIN:VCARD','VERSION:3.0',`N:${vcEsc((last+' '+tag).trim())};${vcEsc(first)};;;`,`FN:${vcEsc(p.name.trim()+' '+tag)}`,`ORG:${vcEsc(S.settings.agency||'Advanced Home Health')} patient`];
+  const L=['BEGIN:VCARD','VERSION:3.0',`N:${vcEsc((last+' '+tag).trim())};${vcEsc(first)};;;`,`FN:${vcEsc(p.name.trim()+' '+tag)}`]; // name + tag + phone numbers only (privacy)
   const who=(p.phoneWho||'').trim();let k=0;const tel=(num,label)=>{if(!num)return;k++;if(!label||/^patient$/i.test(label))L.push(`TEL;type=CELL;type=VOICE:${num}`);else{L.push(`item${k}.TEL:${num}`);L.push(`item${k}.X-ABLabel:${vcEsc(label)}`)}};
   tel(p.phone,who);(p.phones||[]).forEach(x=>tel(x.num,x.label||'Other'));
-  if(p.address){const a=p.address.split(',').map(x=>x.trim());const zip=(p.address.match(/\b\d{5}\b/)||[''])[0];L.push(`ADR;type=HOME:;;${vcEsc(a[0])};${vcEsc(a[1]||'')};PA;${zip};USA`)}
   L.push('END:VCARD');return L.join('\r\n')}
 function addToContacts(list){const ps=list.map(x=>typeof x==='string'?P(x):x).filter(p=>p&&p.name&&p.phone);if(!ps.length){toast('Add a phone number first');return}
   const blob=new Blob([ps.map(vcardFor).join('\r\n')+'\r\n'],{type:'text/vcard'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;
@@ -1770,7 +1776,7 @@ function bookAhead(pid){const ds=document.getElementById('bkDate').value,tm=docu
 function unbook(ws,vid){if(!confirm('Remove this booked visit?'))return;const w=S.weeks[ws];w.visits=w.visits.filter(v=>v.id!==vid);save();renderProfile()}
 function renderAdd(){const el=document.getElementById('addp');const p=UI.draft||(UI.draft=newPatient({needsEval:'eval'}));
   el.innerHTML=`<h3 style="margin-top:0">＋ Add patient</h3>
-  <button class="mic" id="micBtn" onclick="toggleMic()">🎤 Tap and say the patient's info</button>
+  <button class="mic" id="micBtn" onclick="toggleMic()">🎤 Tap and say the patient's info</button>${VOICE_RULE}
   <div class="help" style="margin:6px 0">Say it like: <i>"Name Helen Park. Address 88 Maple Court, Bethlehem. Phone 610 555 2290, cell. Twice a week, evaluation, mornings. Notes gate code 4410."</i></div>
   <textarea id="heard" rows="3" placeholder="What you say shows up here. You can also paste referral text, then press Fill in."></textarea>
   <button style="width:100%;margin-top:4px" onclick="fillFromText(document.getElementById('heard').value)">↓ Fill in the form from this text</button><hr style="border:0;border-top:1px solid var(--line);margin:12px 0">`+patientForm(p,'add');wireForm(p,'add')}
@@ -1829,7 +1835,7 @@ function wireForm(p,mode){const root=document.getElementById(mode==='add'?'addp'
   root.querySelectorAll('[data-ntx]').forEach(b=>b.addEventListener('click',()=>{p.notTimes.splice(+b.dataset.ntx,1);rer()}));
   root.querySelectorAll('[data-usual]').forEach(b=>b.addEventListener('click',()=>{const i=+b.dataset.usual;p.usualDays=p.usualDays||[];p.usualDays=p.usualDays.includes(i)?p.usualDays.filter(x=>x!==i):p.usualDays.concat(i).sort();if(p.usualDays.length>p.freq)p.freq=Math.min(3,p.usualDays.length);if(mode==='edit'){save();renderProfile();renderPatientsList()}else renderAdd()}));
   root.querySelectorAll('[data-avoid]').forEach(b=>b.addEventListener('click',()=>{const i=+b.dataset.avoid;p.avoidDays=p.avoidDays.includes(i)?p.avoidDays.filter(x=>x!==i):p.avoidDays.concat(i);if(mode==='edit'){save();renderProfile()}else renderAdd()}));
-  root.querySelectorAll('[data-status]').forEach(b=>b.addEventListener('click',()=>{p.status=b.dataset.status;const w=W();if(p.status!=='active'){w.inWeek[p.id]=false;const n=w.visits.length;w.visits=w.visits.filter(v=>v.pid!==p.id);if(n!==w.visits.length)toast('Removed from this week')}else w.inWeek[p.id]=true;save();renderProfile();renderPatientsList()}));
+  root.querySelectorAll('[data-status]').forEach(b=>b.addEventListener('click',()=>{p.status=b.dataset.status;p.statusSince=ymd(new Date());const w=W();if(p.status!=='active'){w.inWeek[p.id]=false;const n=w.visits.length;w.visits=w.visits.filter(v=>v.pid!==p.id);if(n!==w.visits.length)toast('Removed from this week')}else w.inWeek[p.id]=true;save();renderProfile();renderPatientsList()}));
   const sv=root.querySelector('[data-save]');if(sv)sv.addEventListener('click',async()=>{if(!p.name.trim()){toast('Add a name');return}
     {const ct=document.getElementById('addCt');if(ct&&ct.checked&&p.phone)addToContacts([p])}
     if(p.lat==null&&p.address.trim()){const r=await geocode(p.address,1);if(r[0]){p.lat=r[0].lat;p.lon=r[0].lon}}
@@ -2058,7 +2064,7 @@ function talkPanel(){if(!talkPanel._t||Date.now()-talkPanel._t>15000){talkPanel.
   <div class="row" style="flex-wrap:wrap;gap:8px"><b>🎤 Talk through changes</b><span class="m" style="flex:1">${aiOn()?'Claude is on. Talk normally; patient names stay on this computer (Claude only sees codes like P3).':'Read the plan and just say what to change. One change per sentence. (Turn on Claude in ⚙️ Settings to understand anything you say.)'}</span><button onclick="UI.talkOpen=false;render()">Close</button></div>
   <div class="help" style="margin:4px 0">Examples: "Move Smith to Thursday after Easton" · "Brown can't start until Wednesday" · "Jones likes to be after 10" · "Miller can't do Mondays" · "Swap Davis and Clark" · "Lee first on Tuesday" · "Take Wilson off this week" · "Taylor always Wednesday". Anything that would change a patient's profile (likes / always / can't) waits for your ✓ Yes first.</div>
   <textarea id="talkTxt" rows="3" placeholder="Tap Talk and speak, or type here…" oninput="UI.talkTxt=this.value">${esc(UI.talkTxt||'')}</textarea>
-  <div class="row" style="margin-top:6px;gap:8px"><button class="p" id="talkMic" onclick="toggleTalk()">🎤 Talk</button>${aiOn()?`<button class="g" ${UI.aiBusy?'disabled':''} onclick="aiTalk(document.getElementById('talkTxt').value)">${UI.aiBusy?'⏳ Claude is thinking…':'🤖 Ask Claude to make these changes'}</button><button style="font-size:12px" onclick="applyTalk(document.getElementById('talkTxt').value)">Basic helper</button>`:`<button class="g" onclick="applyTalk(document.getElementById('talkTxt').value)">✓ Make these changes</button>`}${UI.talkUndo||(()=>{try{return localStorage.getItem(KEY+'-talkundo')}catch(e){return null}})()?'<button onclick="undoTalk()">↩ Undo last changes</button>':''}</div>
+  <div class="row" style="margin-top:6px;gap:8px"><button class="p" id="talkMic" onclick="toggleTalk()">🎤 Talk</button>${aiOn()?`<button class="g" ${UI.aiBusy?'disabled':''} onclick="aiTalk(document.getElementById('talkTxt').value)">${UI.aiBusy?'⏳ Claude is thinking…':'🤖 Ask Claude to make these changes'}</button><button style="font-size:12px" onclick="applyTalk(document.getElementById('talkTxt').value)">Basic helper</button>`:`<button class="g" onclick="applyTalk(document.getElementById('talkTxt').value)">✓ Make these changes</button>`}${UI.talkUndo||(()=>{try{return localStorage.getItem(KEY+'-talkundo')}catch(e){return null}})()?'<button onclick="undoTalk()">↩ Undo last changes</button>':''}</div>${VOICE_RULE}
   ${(UI.talkLog||[]).length?`<div style="margin-top:8px">${UI.talkLog.map(r=>`<div style="margin:3px 0;font-size:13px;${r.ok?'':'color:#9a3b2b'}">${r.ok?'✓':'❓'} ${esc(r.msg)}${r.heard?` <span class="m">· heard "${esc(r.heard)}"</span>`:''}${r.pundo?` <a href="#" onclick="undoLine(${UI.talkLog.indexOf(r)});return false">undo this one</a>`:''}</div>${pendingHtml(r,UI.talkLog.indexOf(r))}`).join('')}</div>`:''}</div>`}
 
 // ======================= PROFILE CHANGES NEED A YES =======================
@@ -2088,10 +2094,15 @@ function aiCodes(){const act=S.patients.filter(p=>p.status!=='discharged');const
 // replace spoken patient names with codes before anything is sent
 function aiMask(text,C){const raw=spelledJoin(text).split(/(\s+)/);const toks=raw.map(x=>tNorm(x));const out=raw.slice();
   C.act.forEach(p=>{const tk=nameToks(p);toks.forEach((w,i)=>{if(!w||w.length<3||TALK_STOP.has(w)||(w in DAYW))return;if(tk.some(t=>nameHit(w,t))){{const tail=(raw[i].match(/[^A-Za-z0-9]+$/)||[''])[0];const cur=out[i].replace(/[^A-Za-z0-9\/]+$/,'');out[i]=((/^P\d+(\/P\d+)*$/.test(cur)&&cur!==C.c[p.id])?cur+'/'+C.c[p.id]:C.c[p.id])+tail}}})});
-  return out.join('').replace(/\b(P\d+(?:\/P\d+)*)(\s+\1\b)+/g,'$1')}
+  return aiScrub(out.join('').replace(/\b(P\d+(?:\/P\d+)*)(\s+\1\b)+/g,'$1'))}
+// privacy: nothing health-related, no phone numbers, no street addresses go to Claude
+const HEALTH_WORDS=/\b(diabet\w*|insulin|chf|heart\w*|cardiac|cancer\w*|chemo\w*|radiation|tumou?r\w*|stroke|cva|dementia|alzheimer\w*|parkinson\w*|copd|emphysema|asthma|pneumonia|covid\w*|infection\w*|sepsis|wound\w*|ulcer\w*|amputat\w*|fractur\w*|broken|surgery|surgeries|surgical|post[- ]?op|replacement|hip|knee|shoulder|spine|tkr|thr|tka|tha|arthritis|osteo\w*|dialysis|kidney\w*|renal|oxygen|catheter|ostomy|colostomy|hospice|hospital\w*|er visit|diagnos\w*|depress\w*|anxiety|bipolar|schizo\w*|psych\w*|hiv|aids|hepatitis|seizure\w*|epilep\w*|multiple sclerosis|neuropathy|blind|deaf|incontinen\w*|medication\w*|meds|pills?|pain|fall(?:s|en)?|fell|weight[- ]bearing|nwb|pwb|wbat|blood pressure)\b/gi;
+function aiScrub(t){return String(t||'').replace(/\(?\b\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}\b/g,'[phone]')
+  .replace(/\b\d{1,6}\s+(?:[A-Za-z]+\s){0,3}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|court|ct|pike|way|circle|cir|boulevard|blvd|place|pl|terrace|ter|trail|highway|hwy|parkway|pkwy|run|alley)\b\.?/gi,'[address]')
+  .replace(/\b(?:apt|apartment|unit|suite|room|rm)\.?\s*#?\s*\w+/gi,'[unit]').replace(/\b\d{5}(?:-\d{4})?\b/g,'[zip]').replace(HEALTH_WORDS,'[health info]')}
 function aiUnmask(t,C){return String(t||'').replace(/\bP(\d+)\b/g,(m)=>{const p=P(C.r[m]);return p?p.name:m})}
 function aiContext(C){const w=W();const BG=buildingGroups(C.act);const fmt=m=>m2t(m);
-  const pts=C.act.map(p=>({code:C.c[p.id],status:p.status,town:townOf(p)||null,county:p.county||null,building:BG[p.id]?BG[p.id].letter:null,
+  const pts=C.act.map(p=>({code:C.c[p.id],status:p.status,county:p.county||null,building:BG[p.id]?BG[p.id].letter:null,
     visits_per_week:p.freq,first_visit_this_week:weekFirstKind(p)||null,usual_days:(p.usualDays||[]).map(d=>DAYS[d]),cant_do_days:(p.avoidDays||[]).map(d=>DAYS[d]),
     time_pref:p.pref==='fixed'?`${p.fixedMode||'at'} ${fmt(t2m(p.fixedTime))}`:p.pref==='am'?'mornings':p.pref==='pm'?'afternoons':'any',
     cant_do_times:(p.notTimes||[]).map(nt=>`${DAYS[nt.day]} ${fmt(t2m(nt.start))}-${fmt(t2m(nt.end))}`),in_this_week:!!w.inWeek[p.id],earliest_day_this_week:(w.earliest||{})[p.id]?DAYS[w.earliest[p.id]]:null,days_she_picked_this_week:((w.wantDays||{})[p.id]||[]).map(d=>DAYS[d])}));
@@ -2373,7 +2384,7 @@ function renderCalls(m){const w=W();if(!w.built){m.innerHTML=`<div class="callca
   const cnt=s=>Q.filter(x=>x.v.status===s).length;
   if(UI.reroute){renderReroute(m);return}
   let h=`<div class="callcard">${syncBar()}${chips}<div class="m" style="text-align:center;margin-bottom:8px">✅ ${cnt('confirmed')} confirmed · 📵 ${cnt('noanswer')} no answer · ⏳ ${cnt('pending')} to call · ✖ ${cnt('skip')} not this week</div>`;
-  if(!todo.length){h+=`<div class="panel" style="text-align:center"><h2>All done 🎉</h2><p class="m">Everyone${UI.callDay==='all'?'':' for '+DAYW_NAME[UI.callDay]}'s been reached. <button onclick="exportICS()">📅 Add week to Apple Calendar</button></p></div>`}
+  if(!todo.length){h+=`<div class="panel" style="text-align:center"><h2>All done 🎉</h2><p class="m">Everyone${UI.callDay==='all'?'':' for '+DAYW_NAME[UI.callDay]}'s been reached.</p></div>`}
   else if(!todo.some(x=>x.v.status==='pending')&&!(UI.callPick&&Q.find(x=>x.v.id===UI.callPick))){
     h+=`<div class="panel" style="text-align:center;border:2px solid #8c9a9e"><div style="font-size:40px">📵</div><h2 style="margin:4px 0">Everyone's been called</h2><p style="font-size:15px;margin:4px 0">${todo.length} didn't answer. <b>Try again later.</b></p><p class="m">Tap a name below when you're ready to call them back.</p></div>`+callList(Q,todo,null)}
   else{const pend=todo.filter(x=>x.v.status==='pending');const picked=UI.callPick&&Q.find(x=>x.v.id===UI.callPick);const cur=picked||pend[0];const p=P(cur.v.pid);
@@ -2509,7 +2520,7 @@ function renderRoute(m){const w=W();if(UI.routeDay==null||UI.routeWeek!==S.curWe
   h+='</div>';m.innerHTML=h}
 function routeDone(vid,on){const v=W().visits.find(x=>x.id===vid);if(!v)return;if(on)v.done=Date.now();else delete v.done;UI.routeOpen=null;UI.omw=null;save();render();if(on)window.scrollTo({top:0,behavior:'smooth'})}
 
-// ======================= MAC ↔ PHONE (a file in iCloud Drive; no server, no cloud database) =======================
+// ======================= MAC ↔ PHONE (a file sent by AirDrop; no server, no cloud) =======================
 function isPhone(){return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||matchMedia('(max-width:640px)').matches}
 function planJSON(){return JSON.stringify(S,null,1)}
 // copy what was done on one device (call results, texted, done, phone-number notes) into the other device's plan
@@ -2526,24 +2537,21 @@ function readPlanFile(cb){const inp=document.createElement('input');inp.type='fi
 // PHONE: take the Mac's plan, keep what was done on this phone
 function getFromMac(){readPlanFile((inc,f)=>{const out=JSON.parse(JSON.stringify(inc));const kept=carryResults(out,S);const keepMaps=S.settings.mapsApp;
   S=Object.assign(defaults(),out);if(keepMaps)S.settings.mapsApp=keepMaps;S.lastFromMac=Date.now();S.syncFile=f.name;save();try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
-  UI.callDay=null;UI.routeDay=null;render();toast(`Updated from the Mac ✓${kept?` · kept ${kept} thing${kept>1?'s':''} you did on this phone`:''}`)})}
+  UI.callDay=null;UI.routeDay=null;render();toast(`Updated from the Mac ✓${kept?` · kept ${kept} thing${kept>1?'s':''} you did on this phone`:''}. You can delete the file from Files → Downloads now.`)})}
 // PHONE: send this phone's results back (share sheet: Save to Files / AirDrop)
 async function sendToMac(){const name='route-planner-from-phone.json';const file=new File([planJSON()],name,{type:'application/json'});S.lastToMac=Date.now();save();
-  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Route Planner (from phone)'});toast('Sent ✓ On the Mac: 📥 Get results from phone');return}}catch(e){if(e&&e.name==='AbortError')return}
-  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click();toast('Saved. Put it in iCloud Drive or AirDrop it to the Mac')}
-// MAC: write the plan into one file in iCloud Drive (picked once)
-let PHONE_FILE=null;
-async function sendToPhone(){S.lastToPhone=Date.now();
-  if(!window.showSaveFilePicker){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([planJSON()],{type:'application/json'}));a.download='route-planner-for-phone.json';a.click();save();toast('Saved. Move it into iCloud Drive (or AirDrop it to the phone)');return}
-  try{if(!PHONE_FILE)PHONE_FILE=await idbGet('phoneFile');if(PHONE_FILE&&(await PHONE_FILE.requestPermission({mode:'readwrite'}))!=='granted')PHONE_FILE=null}catch(e){PHONE_FILE=null}
-  try{if(!PHONE_FILE){toast('Pick iCloud Drive → Route Planner, and save it there');PHONE_FILE=await window.showSaveFilePicker({suggestedName:'route-planner-for-phone.json',types:[{description:'Route Planner',accept:{'application/json':['.json']}}]});await idbSet('phoneFile',PHONE_FILE)}
-    const wr=await PHONE_FILE.createWritable();await wr.write(planJSON());await wr.close();save();render();toast(`Sent ✓ Saved to ${PHONE_FILE.name}. On the phone: 📥 Get latest from Mac`)}
-  catch(e){if(e&&e.name!=='AbortError')toast('Could not save: '+e.message)}}
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Route Planner (from phone)'});toast('Pick AirDrop → the Mac. Then on the Mac: 📥 Get results from phone');return}}catch(e){if(e&&e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click();toast('Saved. AirDrop it to the Mac')}
+// MAC: save the plan file to Downloads, then AirDrop it to the phone
+async function sendToPhone(){S.lastToPhone=Date.now();const name='route-planner-for-phone.json';const file=new File([planJSON()],name,{type:'application/json'});save();
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Route Planner (for phone)'});render();toast('Pick AirDrop → her iPhone. Then on the phone: 📥 Get latest from Mac');return}}catch(e){if(e&&e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click();UI.airdropHelp=true;render()}
 // MAC: bring the phone's call results back
-function getFromPhone(){readPlanFile(inc=>{const n=carryResults(S,inc);S.lastFromPhone=Date.now();save();render();toast(n?`Got ${n} update${n>1?'s':''} from the phone ✓`:'Nothing new from the phone')})}
+function getFromPhone(){readPlanFile(inc=>{const n=carryResults(S,inc);S.lastFromPhone=Date.now();save();render();toast((n?`Got ${n} update${n>1?'s':''} from the phone ✓`:'Nothing new from the phone')+'. You can delete that file from Downloads now.')})}
+const VOICE_RULE=`<div class="help" style="margin:6px 0;padding:6px 8px;background:#fff6e0;border:1px solid #f0d58a;border-radius:8px">🔒 <b>Don't say diagnoses or health details out loud here</b> (like "she has diabetes"). Why: voice typing sends your voice to ${/Chrome/.test(navigator.userAgent)&&!/Edg/.test(navigator.userAgent)&&!isPhone()?'Google':'Apple'} to turn it into words, so anything you say leaves this computer. Names, times and days are fine. Type health notes by hand instead.</div>`;
 const agoTxt=t=>{if(!t)return'never';const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'})}
 function syncBar(){if(SAMPLE)return '';return isPhone()?`<div class="row" style="gap:6px;margin:0 0 8px;flex-wrap:wrap"><button class="p" style="flex:1" onclick="getFromMac()">📥 Get latest from Mac</button><button style="flex:1" onclick="sendToMac()">📤 Send to Mac</button></div><div class="m" style="text-align:center;margin:-4px 0 8px;font-size:12px">Last from Mac: ${agoTxt(S.lastFromMac)}</div>`
-  :`<div class="row" style="gap:6px;margin:0 0 8px;flex-wrap:wrap;justify-content:center"><button class="p" onclick="sendToPhone()">📲 Send to phone</button><button onclick="getFromPhone()">📥 Get results from phone</button><span class="m" style="font-size:12px">sent ${agoTxt(S.lastToPhone)} · results ${agoTxt(S.lastFromPhone)}</span></div>`}
+  :(UI.airdropHelp?`<div class="banner" style="font-size:14px"><b>📲 Now AirDrop it to her iPhone:</b> open your <b>Downloads</b> folder, right-click <b>route-planner-for-phone.json</b> → <b>Share</b> → <b>AirDrop</b> → her iPhone. On the phone, it saves to Files. Then in the phone app tap <b>📥 Get latest from Mac</b> and pick it from <b>Downloads</b>. <button style="padding:2px 8px;font-size:12px" onclick="UI.airdropHelp=false;render()">Got it</button></div>`:'')+`<div class="row" style="gap:6px;margin:0 0 8px;flex-wrap:wrap;justify-content:center"><button class="p" onclick="sendToPhone()">📲 Send to phone</button><button onclick="getFromPhone()">📥 Get results from phone</button><span class="m" style="font-size:12px">sent ${agoTxt(S.lastToPhone)} · results ${agoTxt(S.lastFromPhone)}</span></div>`}
 
 // ======================= SETTINGS =======================
 function renderSettings(m){const s=S.settings;
@@ -2556,7 +2564,7 @@ function renderSettings(m){const s=S.settings;
   ${textList().map((t,k)=>`<div class="card" style="margin-bottom:8px"><div class="row" style="gap:6px"><input value="${esc(t.name)}" style="flex:1;font-weight:600" onchange="textList()[${k}].name=this.value;save()"><select style="width:auto" onchange="textList()[${k}].to=this.value;save()"><option value="patient" ${t.to==='patient'?'selected':''}>To the patient</option><option value="contact" ${t.to==='contact'?'selected':''}>To a family contact</option><option value="any" ${t.to==='any'?'selected':''}>Either</option></select><button title="Delete this message" onclick="if(confirm('Delete the message &quot;${esc(t.name)}&quot;?')&&confirm('Are you sure? This can\\'t be undone (except by Reset).')){textList().splice(${k},1);save();render()}">✕</button></div>
     <textarea rows="3" style="width:100%;margin-top:6px" onchange="textList()[${k}].text=this.value;save()">${esc(t.text)}</textarea></div>`).join('')}
   <div class="row" style="gap:6px"><button onclick="textList().push({id:uid(),name:'New message',to:'patient',text:'Hi (first name), '});save();render()">＋ Add a message</button><a href="#" class="m" onclick="if(confirm('Put all text messages back to the original wording?')){delete S.settings.texts;delete S.settings.textTpl;save();render()}return false">Reset to the original messages</a></div>
-  <div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px"><b>📇 Phone contacts</b><div class="help">Patients are added to Contacts with this tag after their name, so you know a work call when they call back.</div>
+  ${lockSettings()}<div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px"><b>📇 Phone contacts</b><div class="help">Patients are added to Contacts with this tag after their name, so you know a work call when they call back.</div>
   <div class="row" style="gap:8px;margin-top:6px"><div style="width:110px"><label style="margin-top:0">Tag</label><input value="${esc(s.contactTag||'ADV')}" onchange="S.settings.contactTag=this.value;save();render()"></div><button style="flex:1;align-self:flex-end" onclick="addToContacts(S.patients.filter(p=>p.status==='active').map(p=>p.id))">Add all active patients to Contacts</button></div></div>
   <div class="row" style="gap:8px;margin-top:8px"><div style="flex:1"><label>Agency name</label><input value="${esc(s.agency||'Advanced Home Health')}" onchange="S.settings.agency=this.value;save()"></div>
     <div style="flex:1"><label>Time window in texts</label><select onchange="S.settings.windowMin=+this.value;save()">${[15,30,45,60,90,120].map(n=>`<option value="${n}" ${+(s.windowMin||60)===n?'selected':''}>${n} min (e.g. 9:00 and ${m2t(540+n)})</option>`).join('')}</select></div></div>
@@ -2637,6 +2645,62 @@ function loadDemo(){if(S.patients.length&&!confirm('Add demo patients to your li
   D.forEach((x,i)=>{const p=newPatient({name:x[0],address:x[1],lat:x[2],lon:x[3],freq:x[4],needsEval:x[5]===true?'eval':x[5],pref:x[6],fixedTime:x[7]||'09:00',farOk:x[6]==='fixed',demo:true,notes:x[8],phoneType:x[9],phone:`(610) 555-01${String(10+i).padStart(2,'0')}`});
     if(i===17)p.status='discharged';if(i===16)p.status='hold';S.patients.push(p);if(p.status==='active')W().inWeek[p.id]=true});
   S.patients.find(p=>p.name==='Ann Ortiz').avoidDays=[4];save();toast('Demo patients added');render()}
+
+// ======================= CLEAN-UP: delete what hasn't been used in 90 days =======================
+// discharged patients 90+ days after discharge (and no visits since), past weeks older than 90 days, old edit notes
+function purgeOld(){const DAY=864e5,today=new Date(),cut=ymd(new Date(today-90*DAY));let n=0;
+  S.patients.forEach(p=>{if(p.status==='discharged'&&!p.statusSince)p.statusSince=ymd(today)}); // start the clock for people already discharged
+  const lastVisit=pid=>{let L='';Object.entries(S.weeks).forEach(([k,w])=>(w.visits||[]).forEach(v=>{if(v.pid===pid&&v.day!=null){const d=ymd(dayOfWeek(k,v.day));if(d>L)L=d}}));return L};
+  const gone=new Set(S.patients.filter(p=>p.status==='discharged'&&p.statusSince<=cut&&lastVisit(p.id)<=cut).map(p=>p.id));
+  if(gone.size){S.patients=S.patients.filter(p=>!gone.has(p.id));n+=gone.size}
+  Object.keys(S.weeks).forEach(k=>{if(ymd(dayOfWeek(k,6))<cut){delete S.weeks[k];n++}else{const w=S.weeks[k];if(gone.size){w.visits=(w.visits||[]).filter(v=>!gone.has(v.pid));gone.forEach(id=>{if(w.inWeek)delete w.inWeek[id]})}}});
+  const e0=(S.edits||[]).length;S.edits=(S.edits||[]).filter(e=>e.week&&ymd(dayOfWeek(e.week,6))>=cut&&!gone.has(e.pid));n+=e0-S.edits.length;
+  if(n){save();setTimeout(()=>toast(`Privacy clean-up: removed ${gone.size?gone.size+' discharged patient'+(gone.size>1?'s':'')+' and ':''}records older than 90 days`),800)}}
+purgeOld();
+
+// ======================= APP LOCK (Face ID / Touch ID on the phone, passcode everywhere) =======================
+// A privacy screen: the app shows nothing until it's unlocked. Settings for it live only on this device (never in the sync file).
+const LOCK_KEY=KEY+'-lock';
+function lockCfg(){try{return JSON.parse(localStorage.getItem(LOCK_KEY))||null}catch(e){return null}}
+function setLockCfg(c){try{if(c)localStorage.setItem(LOCK_KEY,JSON.stringify(c));else localStorage.removeItem(LOCK_KEY)}catch(e){}}
+async function pinHash(pin,salt){const d=new TextEncoder().encode(salt+':'+pin);try{const h=await crypto.subtle.digest('SHA-256',d);return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('')}catch(e){let x=0;for(const b of d)x=(x*31+b)>>>0;return 'x'+x}}
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a)));const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+function bioPossible(){return location.protocol==='https:'&&!!window.PublicKeyCredential}
+let LOCK={pin:'',bad:0,until:0,hiddenAt:0};
+function lockNow(){const c=lockCfg();if(!c)return;document.body.classList.add('locked');LOCK.pin='';drawLock();if(c.credId&&!LOCK.noAuto){LOCK.noAuto=true;setTimeout(bioUnlock,350)}}
+function unlockNow(){document.body.classList.remove('locked');LOCK.pin='';LOCK.bad=0;LOCK.noAuto=false;const el=document.getElementById('lock');if(el)el.innerHTML='';render()}
+function drawLock(msg){const c=lockCfg();const el=document.getElementById('lock');if(!el||!c)return;const wait=LOCK.until>Date.now();
+  el.innerHTML=`<div style="font-size:40px">🔒</div><div style="font-size:20px;font-weight:700;margin-top:6px">Route Planner is locked</div>
+  ${c.credId?`<button class="big" style="background:#2f8f6a;color:#fff;max-width:280px;margin-top:16px" onclick="bioUnlock()">${/iPhone|iPad/.test(navigator.userAgent)?'Unlock with Face ID':'Unlock with Touch ID'}</button><div class="m" style="color:#cfd8da;margin-top:6px">or enter your passcode</div>`:'<div class="m" style="color:#cfd8da;margin-top:6px">Enter your passcode</div>'}
+  <div class="dots" id="lkDots">${[0,1,2,3].map(i=>`<span class="${i<LOCK.pin.length?'on':''}"></span>`).join('')}</div>
+  <div style="min-height:20px;color:#ffb4a8;font-size:14px;margin-bottom:6px">${wait?'Too many tries. Wait '+Math.ceil((LOCK.until-Date.now())/1000)+' seconds':msg||''}</div>
+  <div class="pad">${[1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(k=>k===''?'<span></span>':`<button ${wait?'disabled':''} onclick="lockKey('${k}')">${k}</button>`).join('')}</div>
+  <a href="#" style="color:#9fb3b8;font-size:13px;margin-top:22px" onclick="forgotPin();return false">Forgot passcode?</a>`}
+async function lockKey(k){if(LOCK.until>Date.now())return;if(k==='⌫'){LOCK.pin=LOCK.pin.slice(0,-1);drawLock();return}if(LOCK.pin.length>=4)return;LOCK.pin+=k;drawLock();
+  if(LOCK.pin.length===4){const c=lockCfg();const ok=(await pinHash(LOCK.pin,c.salt))===c.hash;if(ok){unlockNow();return}
+    LOCK.bad++;LOCK.pin='';if(LOCK.bad>=5){LOCK.until=Date.now()+30000;LOCK.bad=0;const t=setInterval(()=>{drawLock();if(LOCK.until<=Date.now())clearInterval(t)},1000)}
+    drawLock('Wrong passcode');const d=document.getElementById('lkDots');if(d)d.classList.add('shake')}}
+document.addEventListener('keydown',e=>{if(!document.body.classList.contains('locked'))return;if(/^\d$/.test(e.key))lockKey(e.key);else if(e.key==='Backspace')lockKey('⌫')});
+async function bioUnlock(){const c=lockCfg();if(!c||!c.credId||!bioPossible())return;
+  try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:'public-key',id:unb64(c.credId)}],userVerification:'required',timeout:60000}});unlockNow()}catch(e){drawLock(e&&e.name==='NotAllowedError'?'':'Face ID didn\'t work. Use your passcode')}}
+function forgotPin(){if(!confirm('Forgot the passcode?\n\nThe only way in is to erase this app\'s data on this device and start fresh.'+(isPhone()?' On the phone that\'s OK: tap 📥 Get latest from Mac afterward to bring everything back.':' On the Mac, you would then restore from your backup file in Settings.')))return;
+  if(!confirm('Last check: erase everything in this app on this device?'))return;try{Object.keys(localStorage).filter(k=>k.startsWith(KEY)).forEach(k=>localStorage.removeItem(k))}catch(e){}location.reload()}
+async function setupLock(){const a=document.getElementById('lkNew').value.trim(),b=document.getElementById('lkNew2').value.trim();
+  if(!/^\d{4}$/.test(a)){toast('Pick 4 numbers');return}if(a!==b){toast("The two passcodes don't match");return}
+  const salt=b64(crypto.getRandomValues(new Uint8Array(12)));setLockCfg({salt,hash:await pinHash(a,salt),mins:5});toast('🔒 App lock is on');render()}
+async function setupBio(){const c=lockCfg();if(!c)return;try{const cred=await navigator.credentials.create({publicKey:{rp:{name:'Route Planner',id:location.hostname},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'Route Planner',displayName:'Route Planner'},
+    challenge:crypto.getRandomValues(new Uint8Array(32)),pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},timeout:60000}});
+    c.credId=b64(cred.rawId);setLockCfg(c);toast('Face ID / Touch ID is on ✓');render()}catch(e){toast(e&&e.name==='NotAllowedError'?'Cancelled':'This device couldn\'t set up Face ID here')}}
+async function turnOffLock(){const pin=prompt('Enter your passcode to turn the lock off');if(pin==null)return;const c=lockCfg();if((await pinHash(pin.trim(),c.salt))!==c.hash){toast('Wrong passcode');return}setLockCfg(null);toast('App lock is off');render()}
+function lockSettings(){const c=lockCfg();
+  if(!c)return `<div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px"><b>🔒 App lock</b><div class="help">Ask for a passcode${bioPossible()?' (or Face ID)':''} every time the app opens, and after you've been away. Set it up separately on the Mac and on the phone.</div>
+    <div class="row" style="gap:6px;margin-top:6px"><input id="lkNew" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit passcode" style="flex:1"><input id="lkNew2" type="password" inputmode="numeric" maxlength="4" placeholder="Type it again" style="flex:1"><button class="p" onclick="setupLock()">Turn on</button></div></div>`;
+  return `<div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px"><b>🔒 App lock is on</b>
+    <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><span class="m">Lock again after I'm away for</span><select style="width:auto" onchange="const c=lockCfg();c.mins=+this.value;setLockCfg(c)">${[1,5,15,30].map(n=>`<option value="${n}" ${c.mins===n?'selected':''}>${n} min</option>`).join('')}</select></div>
+    ${bioPossible()?(c.credId?'<div class="m" style="margin-top:6px">✓ Face ID / Touch ID is on</div>':'<button style="margin-top:6px" onclick="setupBio()">Use Face ID / Touch ID too</button>'):'<div class="help" style="margin-top:6px">Face ID / Touch ID only works in the phone app (the website version). Here it\'s the passcode.</div>'}
+    <div class="row" style="gap:6px;margin-top:6px"><button onclick="lockNow()">Lock now</button><button onclick="turnOffLock()">Turn lock off</button></div></div>`}
+document.addEventListener('visibilitychange',()=>{const c=lockCfg();if(!c)return;if(document.hidden)LOCK.hiddenAt=Date.now();else if(LOCK.hiddenAt&&Date.now()-LOCK.hiddenAt>(c.mins||5)*60000){LOCK.noAuto=false;lockNow()}});
+if(lockCfg())lockNow();
 
 // ======================= WIRING =======================
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{UI.tab=b.dataset.tab;UI.reroute=null;render()}));
