@@ -728,6 +728,10 @@ a.big{display:block;text-align:center;text-decoration:none;border-radius:10px;fo
 .num{display:inline-block;min-width:20px;height:20px;border-radius:10px;color:#fff;text-align:center;font-size:12px;line-height:20px;font-weight:800;margin-right:5px}
 table{border-collapse:collapse;width:100%}td,th{padding:5px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}
 .help{font-size:12px;color:var(--mut);line-height:1.45}
+#flash{position:fixed;inset:0;z-index:4000;background:rgba(20,30,33,.45);display:none;align-items:center;justify-content:center;padding:20px}
+#flash.show{display:flex;animation:fadein .15s}
+.flashcard{background:#fff;border-radius:18px;padding:22px 22px 16px;text-align:center;max-width:340px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.3);animation:pop .25s ease-out}
+@keyframes pop{0%{transform:scale(.7);opacity:0}100%{transform:scale(1);opacity:1}}@keyframes fadein{from{opacity:0}}
 
 .tabbar{display:none}
 @media (max-width:640px){
@@ -1085,7 +1089,8 @@ return maplibregl$1;
 </script>
 <script>
 // ======================= STATE =======================
-const KEY='pt-route-planner-v1';
+const SAMPLE=/[?&#]sample\b/.test(location.search+location.hash); // sample-patients copy: separate storage, never touches real data
+const KEY=SAMPLE?'pt-route-planner-sample':'pt-route-planner-v1';
 const DAYS=['Mon','Tue','Wed','Thu','Fri'];
 const DAYCOL=['#16a34a','#2563eb','#d4a000','#9333ea','#dc2626'];
 const DAYDARK=['#0f6b32','#1a3f9e','#8a6600','#5f1f9c','#991b1b'];
@@ -1121,6 +1126,7 @@ async function resumeBackup(){try{if(!BK)BK=await idbGet('handle');if(!BK){UI.ta
 async function setupAutoBackup(){if(!window.showSaveFilePicker){toast('Auto-backup needs Google Chrome');return}
   try{BK=await window.showSaveFilePicker({suggestedName:'route-planner-backup.json',types:[{description:'Route Planner backup',accept:{'application/json':['.json']}}]});
     await idbSet('handle',BK);await writeBackup(BK);toast('Auto-backup is on ✓ It saves to this one file');render()}catch(e){if(e.name!=='AbortError')toast('Could not set up auto-backup')}}
+function clone(o){return JSON.parse(JSON.stringify(o))}
 function uid(){return Math.random().toString(36).slice(2,9)}
 function toast(t){const e=document.getElementById('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2600)}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -1512,7 +1518,7 @@ function drawMap(){const el=document.getElementById('map');if(!el)return;const w
   if(!home._fake)L.marker([home.lat,home.lon],{icon:L.divIcon({className:'',html:'<div style="width:26px;height:26px;border-radius:13px;background:#1f2a2e;color:#fff;text-align:center;line-height:26px;border:2px solid #fff;font-size:15px">⌂</div>',iconSize:[26,26],iconAnchor:[13,13]})}).addTo(map).bindTooltip('Home',{permanent:false});
   const sel=UI.selDay;const drawn=new Set();
   if(sel!=null){const sim=simulate(sel,dayVisits(sel,w),w);const line=[[home.lat,home.lon]];
-    sim.stops.forEach((s,i)=>{const p=P(s.v.pid);line.push([p.lat,p.lon]);pts.push([p.lat,p.lon]);drawn.add(p.id);
+    sim.stops.slice().sort((a,b)=>a.start-b.start).forEach((s,i)=>{const p=P(s.v.pid);line.push([p.lat,p.lon]);pts.push([p.lat,p.lon]);drawn.add(p.id);
       L.marker([p.lat,p.lon],{icon:L.divIcon({className:'',html:`<div style="width:24px;height:24px;border-radius:12px;background:${s.v.kind!=='routine'?'#c66a2c':DAYCOL[sel]};color:#fff;text-align:center;line-height:24px;font-weight:800;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)">${i+1}</div>`,iconSize:[24,24],iconAnchor:[12,12]})}).addTo(map)
       .bindTooltip(`${esc(p.name)} · ${m2t(s.start)}`,{permanent:true,direction:'right',offset:[12,0],className:'lbl'}).on('click',()=>{UI.selPid=p.id;UI.tab='patients';render()})});
     line.push([home.lat,home.lon]);const pl=L.polyline(line,{color:DAYCOL[sel],weight:4,opacity:.8,dashArray:'6 6'}).addTo(map);
@@ -1566,10 +1572,12 @@ function drawBoard(){const w=W(),cap=S.settings.unitsPerDay;let h='';
     [...sim.stops.map(s=>({t:s.start,s})),...sim.blocks.map(b=>({t:b.start,b}))].sort((a,b)=>a.t-b.t||(a.b?-1:1)).forEach(it=>{if(it.b){const b=it.b;h+=`<div class="block">${m2t(b.start)}–${m2t(b.end)} ${esc(b.label)}</div>`;return}
       const s=it.s,p=P(s.v.pid);{const first=sim.stops[0]===s;h+=`<div style="font-size:11px;color:#7a8a8e;margin:2px 0 2px 6px">🚗 ${Math.round(s.leg)} min${first?` from home (leave ~${m2t(s.start-Math.round(s.leg))})`:''}${s.idle>=8?` · <span style="color:#a15c00">⏸ ${s.idle} min wait${s.why.length?': '+esc(s.why.join(', ')):''}</span>`:''}</div>`}
       const isSel=(UI.sel||[]).includes(s.v.id),isRR=UI.reroute&&UI.reroute.vid===s.v.id;
-      h+=`<div class="card drag" draggable="true" data-vid="${s.v.id}" style="${s.clash?'border-color:#b42318;':''}${isSel?'background:#e8f1ff;border-color:#2563eb;':''}${isRR?'outline:3px solid #d4a000;':''}">${UI.selMode?`<input type="checkbox" style="width:auto;margin-right:6px" ${isSel?'checked':''} onclick="event.stopPropagation();UI.sel=UI.sel||[];UI.sel=this.checked?UI.sel.concat('${s.v.id}'):UI.sel.filter(x=>x!=='${s.v.id}');render()">`:''}<span class="n"><a href="#" title="Change time or length" style="color:inherit;text-decoration:underline dotted" onclick="UI.editB=UI.editB==='${s.v.id}'?null:'${s.v.id}';render();return false">${m2t(s.start)}</a>${s.v.pinTime?(isBooked(s.v)?' 📌':' ⏰'):''} ${esc(shortName(p.name))} <span class="m" style="font-weight:400">${s.end-s.start}m${s.v.dur?'*':''}</span></span>${prefPills(p,s.v)}${statusIcon(s.v)}${s.clash?`<div style="color:#b42318;font-size:11px;font-weight:600">⚠ Previous visit runs ${s.clash} min into this booked time</div>`:''}${UI.editB===s.v.id?visitEditor(s.v,s.start,'board'):''}</div>`});
+      h+=`<div class="card drag" draggable="true" data-vid="${s.v.id}" style="${s.clash?'border-color:#b42318;':''}${isSel?'background:#e8f1ff;border-color:#2563eb;':''}${isRR?'outline:3px solid #d4a000;':''}">${UI.selMode?`<input type="checkbox" style="width:auto;margin-right:6px" ${isSel?'checked':''} onclick="event.stopPropagation();UI.sel=UI.sel||[];UI.sel=this.checked?UI.sel.concat('${s.v.id}'):UI.sel.filter(x=>x!=='${s.v.id}');render()">`:''}<span class="n"><a href="#" title="Change time or length" style="color:inherit;text-decoration:underline dotted" onclick="UI.editB=UI.editB==='${s.v.id}'?null:'${s.v.id}';render();return false">${m2t(s.start)}</a>${s.v.pinTime?(isBooked(s.v)?' 📌':' ⏰'):''} ${esc(shortName(p.name))} <span class="m" style="font-weight:400">${s.end-s.start}m${s.v.dur?'*':''}</span></span>${prefPills(p,s.v)}${statusIcon(s.v)}${s.clash?`<div style="color:#b42318;font-size:11px;font-weight:600">⚠ ${clashText(s,sim)}</div>`:''}${UI.editB===s.v.id?visitEditor(s.v,s.start,'board'):''}</div>`});
     if(vs.length&&sim.stops.length){const ls=sim.stops[sim.stops.length-1];h+=`<div style="font-size:11px;color:#7a8a8e;margin:2px 0 2px 6px">🚗 ${Math.round(sim.finish-Math.max(ls.end,...sim.blocks.filter(b=>b.start>=ls.end).map(b=>b.end)))} min home</div>`}
     if(vs.length)h+=`<div class="m" ${sim.late?'style="color:#b42318;font-weight:600"':''}>Home ~${m2t(sim.finish)}${sim.late?' ⚠ past '+m2t(t2m(S.settings.homeBy||'17:00')):''}</div>`;h+='</div>'}
   document.getElementById('board').innerHTML=h}
+function clashText(s,sim){const o=sim.stops.find(x=>x!==s&&x.start<s.end&&x.end>s.start);
+  if(o)return `Overlaps ${esc(shortName(P(o.v.pid).name))} (${m2t(o.start)}–${m2t(o.end)}). Both are set for this time. See the question at the top.`;return `The visits before it run ${s.clash} min into this booked time`}
 function statusIcon(v){return{confirmed:' ✅',noanswer:' 📵',pending:'',skip:' ✖'}[v.status]||''}
 
 function timeEditor(v,cur){const t=v.pinTime?t2m(v.pinTime):cur;const H=Math.floor(t/60),M=Math.round(t%60/5)*5%60;const h12=H%12||12;const mm=String(M).padStart(2,'0');
@@ -1863,6 +1871,11 @@ function weekIssues(w){const Q=[];w.dismissed=w.dismissed||{};const ask=(key,tex
   fixEvalFirst(w).forEach(({first,ev})=>{const p=P(ev.pid);ask('ev:'+ev.id,`${p.name}'s ${ev.kind==='soc'?'SOC':'evaluation'} is on ${DAYW_NAME[ev.day]}, after the ${DAYW_NAME[first.day]} visit, because ${DAYW_NAME[first.day]} is full. The ${ev.kind==='soc'?'SOC':'eval'} should come first.`,
     [['Make the '+DAYW_NAME[first.day]+' visit the eval anyway',()=>{fixEvalFirst(w,true);reorder(first.day);reorder(ev.day)}],['Move the eval to '+DAYW_NAME[first.day]+' and the routine to '+DAYW_NAME[ev.day]+' (same thing)',()=>{fixEvalFirst(w,true);reorder(first.day);reorder(ev.day)}]])});
   for(let d=0;d<5;d++){if(w.daysOff[d])continue;const vs=dayVisits(d,w);if(!vs.length)continue;const sm=simulate(d,vs,w);
+    sm.stops.filter(s=>s.clash).forEach(s=>{const o=sm.stops.find(x=>x!==s&&x.start<s.end&&x.end>s.start);if(!o)return;const a=P(s.v.pid),b=P(o.v.pid);
+      const free=(v)=>()=>{v.pinned=false;delete v.pinTime;delete v.pinSrc;delete v.fromCall;if(v.status==='confirmed')v.status='pending';reorder(d)};
+      const lab=(v,st,p)=>`${p.name} at ${m2t(st.start)}${v.pinTime?(isBooked(v)?(v.fromCall?' (confirmed on a call)':' (booked)'):' (put there for now)'):' (their usual set time)'}`;
+      ask('ov:'+[s.v.id,o.v.id].sort().join(':'),`On ${DAYW_NAME[d]}, two visits are set for the same time: ${lab(o.v,o,b)} and ${lab(s.v,s,a)}. Which one keeps its time? The other gets planned around it.`,
+        [...(o.v.pinTime?[[`Keep ${a.name.split(' ')[0]}'s time, move ${b.name.split(' ')[0]}`,free(o.v)]]:[]),...(s.v.pinTime?[[`Keep ${b.name.split(' ')[0]}'s time, move ${a.name.split(' ')[0]}`,free(s.v)]]:[]),['Leave it, I\'ll fix it',()=>{}]])});
     // building split → find whose time preference forces it
     if(sm.split){const culprits=vs.filter(v=>!v.pinTime&&!v.flexPref&&P(v.pid).pref!=='any'&&!bRules(P(v.pid)).length).filter(v=>{v.flexPref=true;const t=simulate(d,bestOrder(d,vs,w),w);delete v.flexPref;return !t.split&&!t.late});
       const bnames=[...new Set(vs.filter(v=>bRules(P(v.pid)).length).map(v=>P(v.pid).name.split(' ')[0]))].join(', ');
@@ -1871,7 +1884,7 @@ function weekIssues(w){const Q=[];w.dismissed=w.dismissed||{};const ask=(key,tex
           [['Yes, just this week',()=>{v.flexPref=true;reorder(d)}],['Yes, and drop that time preference from now on',()=>{p.pref='any';reorder(d)}],['No, keep the time',()=>{}]])}
       else ask('sp:'+d,`On ${DAYW_NAME[d]} the building visits (${bnames}) can't all be in a row with everything else that day.`,[['Re-plan '+DAYW_NAME[d],()=>reorder(d)],['Leave it',()=>{}]])}
     // two fixed times that can't both happen
-    if(sm.conflict){const c=sm.stops.find(x=>x.clash);if(c){const ci=sm.stops.indexOf(c);const prev=sm.stops[ci-1];const pv=prev&&prev.v;const mv=[c.v,pv].filter(Boolean).find(v=>!fixedAt(v)&&!(P(v.pid).usualDays||[]).includes(d));const nd=mv?bestDayFor(mv,[d]):null;
+    if(sm.conflict&&!sm.stops.some(s=>s.clash&&sm.stops.some(x=>x!==s&&x.start<s.end&&x.end>s.start))){const c=sm.stops.find(x=>x.clash);if(c){const ci=sm.stops.indexOf(c);const prev=sm.stops[ci-1];const pv=prev&&prev.v;const mv=[c.v,pv].filter(Boolean).find(v=>!fixedAt(v)&&!(P(v.pid).usualDays||[]).includes(d));const nd=mv?bestDayFor(mv,[d]):null;
       ask('cf:'+d+':'+c.v.id,`On ${DAYW_NAME[d]}, ${P(c.v.pid).name} is set for ${m2t(t2m(fixedAt(c.v)))}, but ${pv?P(pv.pid).name+' (before them) runs '+c.clash+' min into that time':'there isn\'t time to get there'}.`,
         [...(mv&&nd!=null?[['Move '+P(mv.pid).name+' to '+DAYW_NAME[nd],()=>{mv.day=nd;mv.pinned=false;delete mv.pinTime;reorder(d);reorder(nd)}]]:[]),['Let '+P(c.v.pid).name+' be flexible this week',()=>{c.v.flexPref=true;delete c.v.pinTime;c.v.pinned=false;reorder(d)}],['Leave it',()=>{}]])}}}
   // anything sitting somewhere it isn't allowed (earliest day, can't-do day)
@@ -2329,7 +2342,7 @@ async function doImport(){const I=UI.imp;const list=[...I.sel].sort((a,b)=>a-b).
   save();if(UI.tab==='patients')renderPatientsList();toast(`Imported ${made.length} · ${pinned} pinned on the map${made.length-pinned?` · ${made.length-pinned} need an address`:''}`)}
 
 // ======================= CALLS =======================
-function callQueue(){const w=W();const L=[];for(let d=0;d<5;d++){const sim=simulate(d,dayVisits(d,w),w);sim.stops.forEach(s=>L.push({v:s.v,d,start:s.start}))}return L}
+function callQueue(){const w=W();const L=[];for(let d=0;d<5;d++){const sim=simulate(d,dayVisits(d,w),w);sim.stops.slice().sort((a,b)=>a.start-b.start).forEach(s=>L.push({v:s.v,d,start:s.start}))}return L}
 function renderCalls(m){const w=W();if(!w.built){m.innerHTML=`<div class="callcard">${syncBar()}<div class="banner">${isPhone()?'Tap 📥 Get latest from Mac to bring in the week she planned.':'Plan the week first (Schedule tab).'}</div></div>`;return}
   const QA=callQueue();const left=d=>QA.filter(x=>x.d===d&&(x.v.status==='pending'||x.v.status==='noanswer')).length;
   // which day: her pick, else the next day (from today on) that still has calls
@@ -2340,10 +2353,13 @@ function renderCalls(m){const w=W();if(!w.built){m.innerHTML=`<div class="callca
   if(UI.reroute){renderReroute(m);return}
   let h=`<div class="callcard">${syncBar()}${chips}<div class="m" style="text-align:center;margin-bottom:8px">✅ ${cnt('confirmed')} confirmed · 📵 ${cnt('noanswer')} no answer · ⏳ ${cnt('pending')} to call · ✖ ${cnt('skip')} not this week</div>`;
   if(!todo.length){h+=`<div class="panel" style="text-align:center"><h2>All done 🎉</h2><p class="m">Everyone${UI.callDay==='all'?'':' for '+DAYW_NAME[UI.callDay]}'s been reached. <button onclick="exportICS()">📅 Add week to Apple Calendar</button></p></div>`}
-  else{const pend=todo.filter(x=>x.v.status==='pending');const picked=UI.callPick&&Q.find(x=>x.v.id===UI.callPick);const cur=picked||(pend.length?pend:todo)[0];const p=P(cur.v.pid);
+  else if(!todo.some(x=>x.v.status==='pending')&&!(UI.callPick&&Q.find(x=>x.v.id===UI.callPick))){
+    h+=`<div class="panel" style="text-align:center;border:2px solid #8c9a9e"><div style="font-size:40px">📵</div><h2 style="margin:4px 0">Everyone's been called</h2><p style="font-size:15px;margin:4px 0">${todo.length} didn't answer. <b>Try again later.</b></p><p class="m">Tap a name below when you're ready to call them back.</p></div>`+callList(Q,todo,null)}
+  else{const pend=todo.filter(x=>x.v.status==='pending');const picked=UI.callPick&&Q.find(x=>x.v.id===UI.callPick);const cur=picked||pend[0];const p=P(cur.v.pid);
     const dur=vDur(cur.v);const dateTxt=dayDate(cur.d).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
     const mainWho=(p.phoneWho||'').trim();const nums=[{idx:-1,num:p.phone,noText:!!p.noText,who:mainWho||'Patient',contact:!!mainWho&&!/^patient$/i.test(mainWho),note:p.phoneNote||''}].concat((p.phones||[]).map((x,i)=>({idx:i,num:x.num,noText:!!x.noText,who:x.label||'Other',contact:!/^patient$/i.test(x.label||''),note:x.note||''})).filter(x=>x.num)).filter(x=>x.num);
-    h+=`<div class="panel" style="border:2px solid var(--blue)"><div style="font-size:22px;font-weight:800">${esc(p.name)}</div>
+    const isOk=cur.v.status==='confirmed';
+    h+=`<div class="panel" style="border:2px solid ${isOk?'var(--green)':'var(--blue)'}">${isOk?`<div style="background:#e7f6ec;border:1px solid #8fd3a6;border-radius:10px;padding:8px 10px;margin-bottom:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="flex:1;color:#1f7a4d;font-size:16px">✅ Already confirmed</b><button onclick="unconfirm('${cur.v.id}')">↩ Unconfirm</button></div>`:''}${cur.v.status==='noanswer'?`<div style="background:#f1f3f4;border-radius:10px;padding:6px 10px;margin-bottom:8px;font-weight:600">📵 Didn't answer last time. Calling back</div>`:''}<div style="font-size:22px;font-weight:800">${esc(p.name)}</div>
     <div style="margin:8px 0;padding:10px 12px;border-radius:10px;background:#eef5f8;border:1px solid #cfe0e8"><div class="m" style="font-size:12px;text-transform:uppercase;letter-spacing:.04em">Planned visit</div>
       <div style="font-size:20px;font-weight:800;color:#1f2a2e">${dateTxt} · ${m2t(cur.start)}</div><div style="font-size:15px;font-weight:600">${kindName(cur.v.kind)} · ${dur} min ${cur.v.pinned&&isBooked(cur.v)?'· 📌 booked':''}</div></div>
     <div class="m">${esc(p.address)}</div>${p.notes?`<div class="m" style="white-space:pre-line">📝 ${esc(p.notes)}</div>`:''}
@@ -2356,7 +2372,7 @@ function renderCalls(m){const w=W();if(!w.built){m.innerHTML=`<div class="callca
       <div class="row" style="gap:6px;margin-top:6px"><a class="big g" style="flex:1;margin:0;background:${k===0?'var(--green)':'#5b6b70'};color:#fff;font-size:15px" href="tel:${x.num.replace(/[^\d+]/g,'')}">📞 Call</a>${!x.noText?`<button class="big" style="flex:1;margin:0;background:var(--blue);color:#fff;font-size:15px" onclick="UI.txtTo=UI.txtTo===${k}?null:${k};render()">💬 Text</button>`:''}</div>
       ${UI.txtTo===k&&!x.noText?textBox(p,cur,x,dateTxt):''}</div>`).join('')}
     <div class="sec">How did it go?</div>
-    <button class="g big" onclick="setStatus('${cur.v.id}','confirmed')">✅ Confirmed</button>
+    ${isOk?`<button class="big" onclick="unconfirm('${cur.v.id}')">↩ Unconfirm (back to "to call")</button>`:`<button class="g big" onclick="setStatus('${cur.v.id}','confirmed')">✅ Confirmed</button>`}
     <button class="o big" onclick="UI.reroute={vid:'${cur.v.id}',pref:'any'};render()">🔄 Wants a different time</button>
     <button class="gr big" onclick="setStatus('${cur.v.id}','noanswer')">📵 No answer · try later</button>
     <button class="r big" onclick="if(confirm('Take ${esc(p.name)} off this week?')){setStatus('${cur.v.id}','skip')}">✖ Not this week</button></div>`;
@@ -2364,7 +2380,7 @@ function renderCalls(m){const w=W();if(!w.built){m.innerHTML=`<div class="callca
   if(!todo.length)h+=callList(Q,todo,null);
   h+='</div>';m.innerHTML=h}
 function callList(Q,todo,cur){let h='';const row=x=>{const ok=x.v.status==='confirmed';return `<div class="card" style="cursor:pointer;display:flex;align-items:center;gap:8px;${ok?'background:#e7f6ec;border-color:#8fd3a6':''}" title="Call this person next" onclick="UI.callPick='${x.v.id}';UI.txtTo=null;window.scrollTo(0,0);render()"><b style="flex:1">${esc(P(x.v.pid).name)}</b><span class="m">${DAYS[x.d]} ${m2t(x.start)}</span>${x.v.status==='noanswer'?'<span class="pill" style="background:#fde8e8;color:#9a3b2b">📵 try again</span>':''}${ok?'<span style="font-size:18px">✅</span>':''}<span class="m">›</span></div>`};
-  const rest=todo.filter(x=>x!==cur);if(rest.length)h+=`<div class="sec">Up next <span class="m" style="font-weight:400;text-transform:none">(tap anyone to call them now)</span></div>`+rest.map(row).join('');
+  const rest=todo.filter(x=>x!==cur);if(rest.length)h+=`<div class="sec">${rest.every(x=>x.v.status==='noanswer')?'📵 Try again later':'Up next'} <span class="m" style="font-weight:400;text-transform:none">(tap anyone to call them now)</span></div>`+rest.map(row).join('');
   const done=Q.filter(x=>x.v.status==='confirmed'&&x!==cur);if(done.length)h+=`<div class="sec" style="color:#1f7a4d">✅ Done (${done.length}) <span class="m" style="font-weight:400;text-transform:none">tap to reopen</span></div>`+done.map(row).join('');
   return h}
 const TXT_V1_IDS=['first','regular','follow','omw','contact'];
@@ -2405,9 +2421,25 @@ function resetCalls(ws,quiet){const w=WK(ws);let n=0;(w.visits||[]).forEach(v=>{
     if(v.status==='confirmed'||v.status==='noanswer'){if(!(v.pinned&&isBooked(v))){v.status='pending';n++}}
     if(v.texted||v.done){delete v.texted;delete v.done;n++}});
   UI.callPick=null;save();if(!quiet){toast(`Call results reset for this week (${n})`);render()}return n}
-function setStatus(vid,s){const w=W();const v=w.visits.find(x=>x.id===vid);v.status=s;if(s==='skip'){v.day=null;w.visits=w.visits.filter(x=>x!==v)}
+function setStatus(vid,s){const w=W();const v=w.visits.find(x=>x.id===vid);if(!v)return;const p0=P(v.pid);
+  const st0=v.day!=null?simulate(v.day,dayVisits(v.day,w),w).stops.find(z=>z.v===v):null;
+  UI.lastAct={vid,v:clone(v),idx:w.visits.indexOf(v),lastSeen:p0.lastSeen,ws:S.curWeek};const when=v.day!=null?`${dayDate(v.day).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}${st0?' · '+m2t(st0.start):''}`:'';
+  v.status=s;if(s==='skip'){v.day=null;w.visits=w.visits.filter(x=>x!==v)}
   if(s==='noanswer'){/* move to end of queue naturally */}
-  if(s==='confirmed'){const p=P(v.pid);p.lastSeen=ymd(dayDate(v.day));if(v.day!=null){const st=simulate(v.day,dayVisits(v.day,w),w).stops.find(z=>z.v===v);if(st&&!v.pinned){v.pinned=true;v.pinTime=hhmm(st.start);v.pinSrc='booked';v.fromCall=true}}}UI.txtTo=null;UI.txtDraft=null;UI.callPick=null;save();render()}
+  if(s==='confirmed'){const p=P(v.pid);p.lastSeen=ymd(dayDate(v.day));if(v.day!=null){const st=simulate(v.day,dayVisits(v.day,w),w).stops.find(z=>z.v===v);if(st&&!v.pinned){v.pinned=true;v.pinTime=hhmm(st.start);v.pinSrc='booked';v.fromCall=true}}}UI.txtTo=null;UI.txtDraft=null;UI.callPick=null;save();window.scrollTo(0,0);render();flashResult(s,p0.name,when)}
+function flashResult(s,name,when){const L={confirmed:['✅','Confirmed','#2f8f6a'],noanswer:['📵','No answer. Try again later','#5b6b70'],skip:['✖','Off this week','#9a3b2b']}[s];if(!L)return;
+  let el=document.getElementById('flash');if(!el){el=document.createElement('div');el.id='flash';document.body.appendChild(el)}
+  const next=document.querySelector('.callcard .panel div[style*="font-size:22px"]');
+  el.innerHTML=`<div class="flashcard" style="border-top:8px solid ${L[2]}"><div style="font-size:54px;line-height:1">${L[0]}</div><div style="font-size:24px;font-weight:800;color:${L[2]};margin-top:6px">${L[1]}</div><div style="font-size:19px;font-weight:700;margin-top:4px">${esc(name)}</div>${when?`<div class="m" style="font-size:15px">${esc(when)}</div>`:''}
+    ${next?`<div style="margin-top:12px;font-size:15px">Next up: <b>${esc(next.textContent)}</b></div>`:'<div style="margin-top:12px;font-size:15px">No one left to call 🎉</div>'}
+    <div class="row" style="gap:8px;margin-top:14px;justify-content:center"><button onclick="event.stopPropagation();undoLast()">↩ Undo</button><button class="p" onclick="hideFlash()">OK</button></div></div>`;
+  el.className='show';el.onclick=hideFlash;clearTimeout(el._t);el._t=setTimeout(hideFlash,3500)}
+function hideFlash(){const el=document.getElementById('flash');if(el){el.className='';clearTimeout(el._t)}}
+function undoLast(){const a=UI.lastAct;hideFlash();if(!a)return;const w=WK(a.ws);const i=w.visits.findIndex(x=>x.id===a.vid);if(i>=0)w.visits[i]=a.v;else w.visits.splice(Math.min(a.idx,w.visits.length),0,a.v);
+  const p=P(a.v.pid);if(p)p.lastSeen=a.lastSeen;UI.lastAct=null;UI.callPick=a.vid;save();window.scrollTo(0,0);render();toast('Undone ✓ '+(p?p.name:''))}
+function unconfirm(vid){const w=W();const v=w.visits.find(x=>x.id===vid);if(!v)return;const p=P(v.pid);v.status='pending';
+  if(v.fromCall){v.pinned=false;delete v.pinTime;delete v.pinSrc;delete v.fromCall}if(p&&v.day!=null&&p.lastSeen===ymd(dayDate(v.day)))p.lastSeen=null;
+  UI.callPick=vid;save();render();toast(`${p?p.name:'Visit'} is back to "to call" ✓`)}
 function renderReroute(m){const R=UI.reroute;const w=W();const v=w.visits.find(x=>x.id===R.vid);const p=P(v.pid);const opts=rerouteOptions(R.vid,R.pref);
   const cur=v.day!=null?simulate(v.day,dayVisits(v.day,w),w).stops.find(s=>s.v===v):null;
   let h=`<div class="callcard"><div class="panel"><h2 style="margin:0">${esc(p.name)} can't do ${cur?DAYS[v.day]+' '+m2t(cur.start):'that time'}</h2>
@@ -2426,7 +2458,7 @@ function mapsLink(addr){const a=encodeURIComponent(addr||'');return S.settings.m
 function routeDayDefault(){const w=W();const today=ymd(new Date());for(let d=0;d<5;d++){if(ymd(dayDate(d))===today&&!w.daysOff[d])return d}
   for(let d=0;d<5;d++){if(ymd(dayDate(d))>today&&dayVisits(d,w).length)return d}return [0,1,2,3,4].find(d=>dayVisits(d,w).length)??0}
 function renderRoute(m){const w=W();if(UI.routeDay==null||UI.routeWeek!==S.curWeek){UI.routeWeek=S.curWeek;UI.routeDay=routeDayDefault()}const d=UI.routeDay;
-  const vs=dayVisits(d,w);const sim=simulate(d,vs,w);const next=sim.stops.find(x=>!x.v.done);
+  const vs=dayVisits(d,w);const sim=simulate(d,vs,w);sim.stops.sort((a,b)=>a.start-b.start);const next=sim.stops.find(x=>!x.v.done);
   let h=`<div class="callcard">${syncBar()}<div class="seg" style="justify-content:center;flex-wrap:wrap;margin-bottom:8px">${[0,1,2,3,4].map(i=>`<button class="${i===d?'on':''}" onclick="UI.routeDay=${i};UI.omw=null;render()">${DAYS[i]} ${fmtDate(dayDate(i))}</button>`).join('')}</div>`;
   if(!vs.length){m.innerHTML=h+`<div class="panel" style="text-align:center"><p class="m">No visits planned for ${DAYW_NAME[d]}.</p></div></div>`;return}
   const done=sim.stops.filter(x=>x.v.done).length;
@@ -2485,7 +2517,7 @@ async function sendToPhone(){S.lastToPhone=Date.now();
 // MAC: bring the phone's call results back
 function getFromPhone(){readPlanFile(inc=>{const n=carryResults(S,inc);S.lastFromPhone=Date.now();save();render();toast(n?`Got ${n} update${n>1?'s':''} from the phone ✓`:'Nothing new from the phone')})}
 const agoTxt=t=>{if(!t)return'never';const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'})}
-function syncBar(){return isPhone()?`<div class="row" style="gap:6px;margin:0 0 8px;flex-wrap:wrap"><button class="p" style="flex:1" onclick="getFromMac()">📥 Get latest from Mac</button><button style="flex:1" onclick="sendToMac()">📤 Send to Mac</button></div><div class="m" style="text-align:center;margin:-4px 0 8px;font-size:12px">Last from Mac: ${agoTxt(S.lastFromMac)}</div>`
+function syncBar(){if(SAMPLE)return '';return isPhone()?`<div class="row" style="gap:6px;margin:0 0 8px;flex-wrap:wrap"><button class="p" style="flex:1" onclick="getFromMac()">📥 Get latest from Mac</button><button style="flex:1" onclick="sendToMac()">📤 Send to Mac</button></div><div class="m" style="text-align:center;margin:-4px 0 8px;font-size:12px">Last from Mac: ${agoTxt(S.lastFromMac)}</div>`
   :`<div class="row" style="gap:6px;margin:0 0 8px;flex-wrap:wrap;justify-content:center"><button class="p" onclick="sendToPhone()">📲 Send to phone</button><button onclick="getFromPhone()">📥 Get results from phone</button><span class="m" style="font-size:12px">sent ${agoTxt(S.lastToPhone)} · results ${agoTxt(S.lastFromPhone)}</span></div>`}
 
 // ======================= SETTINGS =======================
@@ -2589,6 +2621,8 @@ if(S.migCallReset1129==='pending'){resetCalls('2026-11-30',true);S.migCallReset1
     if(confirm('Switch THIS computer to fake practice patients?\n\nAll real patients, schedules and settings saved in Chrome on this computer will be erased from this computer.')&&confirm('Last check: erase the real patient data from this computer and load fake patients?')){
       try{Object.keys(localStorage).filter(k=>k.startsWith(KEY)).forEach(k=>localStorage.removeItem(k))}catch(e){}try{indexedDB.deleteDatabase('route-planner-bk')}catch(e){}BK=null;
       const keepHome=S.settings.home;S=defaults();S.settings.home=keepHome;S.demoMode=true;S.migCell1=true;S.migCallReset1129=true;S.seeded=['adv-2026-11-29'];loadDemo();save();setTimeout(()=>toast('Fake practice patients loaded. No real patient data on this computer now.'),300)}}
-  autoFinishEvals();render();helperUp().then(ok=>{if(ok)render()});applySeed().then(migrateNotTimes);idbGet('handle').then(h=>{if(h){BK=h;autoBackup()}}).catch(()=>{});
+  if(SAMPLE){document.querySelector('.bar').insertAdjacentHTML('afterend',`<div style="background:#7c3aed;color:#fff;text-align:center;font-size:13px;font-weight:600;padding:5px 8px">🧪 Sample patients (practice only, nothing here is real) <button style="padding:2px 8px;font-size:12px;margin-left:6px" onclick="if(confirm('Start the sample over with fresh fake patients?')){localStorage.removeItem(KEY);location.reload()}">↺ Start over</button></div>`);
+    if(!S.patients.length){S.demoMode=true;S.migCell1=true;S.migCallReset1129=true;S.settings.home={address:'Bethlehem, PA',lat:40.6259,lon:-75.3705,verified:true};S.settings.therapist='Lois';W().bible=true;loadDemo();UI.tab='week';buildWeek([0,1,2,3,4]).then(()=>{save();render()})}}
+  autoFinishEvals();render();helperUp().then(ok=>{if(ok)render()});applySeed().then(migrateNotTimes);(SAMPLE?Promise.resolve(null):idbGet('handle')).then(h=>{if(h){BK=h;autoBackup()}}).catch(()=>{});
 </script>
 </body></html>
