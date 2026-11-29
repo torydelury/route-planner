@@ -1479,14 +1479,20 @@ function renderWeek(m){const w=W();const home=S.settings.home;tidyVisits(w);fixE
   if(!S.patients.length&&isPhone())h+=`<div class="callcard">${syncBar()}</div>`;
   if(!S.patients.length)h+=`<div class="banner">No patients yet. <button class="p" onclick="UI.tab='patients';UI.addOpen=true;render()">＋ Add patients</button></div>`;
   else if(!w.planned.some(Boolean)&&!w.visits.length)h+=isPhone()?`<div class="banner">This week isn't planned yet. Plan it on the Mac, then tap 📥 Get latest from Mac.</div>`:`<div class="banner">This week isn't planned yet. Go to <button class="p" onclick="UI.tab='checkin';render()">Schedule</button> to pick days and plan it.</div>`;
-  h+=`<div class="chips"><span class="chip ${UI.selDay==null?'on':''}" style="${UI.selDay==null?'background:#1f2a2e':''}" onclick="UI.selDay=null;render()">All days</span>`;
-  for(let d=0;d<5;d++){const on=UI.selDay===d;const vs=dayVisits(d,w);const area=areaName(vs);
+  const ph=isPhone();if(ph&&UI.selDay==null&&!UI.phoneAll&&w.built)UI.selDay=routeDayDefault();
+  if(ph){h+=`<div class="chips" style="flex-wrap:nowrap;overflow-x:auto;gap:5px">${[0,1,2,3,4].map(d=>{const on=UI.selDay===d;return `<span class="chip ${on?'on':''}" style="flex:1;text-align:center;padding:7px 4px;white-space:nowrap;${on?'background:'+DAYCOL[d]:'color:'+DAYCOL[d]}" onclick="UI.selDay=${d};UI.phoneAll=false;render()">${DAYS[d]}<br><span style="font-weight:600;font-size:12px">${dayDate(d).getDate()}${w.daysOff[d]?' off':''}</span></span>`}).join('')}<span class="chip ${UI.selDay==null?'on':''}" style="text-align:center;padding:7px 8px;${UI.selDay==null?'background:#1f2a2e':''}" onclick="UI.selDay=null;UI.phoneAll=true;render()">All<br><span style="font-size:12px">week</span></span></div>`;
+    h+=issuePanel(w);
+    h+=UI.selDay!=null?`<div class="side" id="side" style="margin-bottom:10px"></div>`:`<div class="m" style="margin-bottom:4px">Swipe sideways to see each day.</div><div class="board" id="board"></div>`;
+    h+=`<div class="sec" style="margin-top:18px">Map & more tools</div>`}
+  h+=`<div class="chips">${ph?'':`<span class="chip ${UI.selDay==null?'on':''}" style="${UI.selDay==null?'background:#1f2a2e':''}" onclick="UI.selDay=null;render()">All days</span>`}`;
+  if(!ph)for(let d=0;d<5;d++){const on=UI.selDay===d;const vs=dayVisits(d,w);const area=areaName(vs);
     h+=`<span class="chip ${on?'on':''}" style="${on?'background:'+DAYCOL[d]:'color:'+DAYCOL[d]}" onclick="UI.selDay=${d};render()">${DAYS[d]} ${fmtDate(dayDate(d))}${w.daysOff[d]?' · off':area?' · '+esc(area):''}</span>`}
   const showAll=S.settings.showAllOnMap!==false;
   h+=`<span class="chip ${showAll?'on':''}" style="${showAll?'background:#5b6b70':''}" title="Show or hide everyone else on the map" onclick="S.settings.showAllOnMap=${!showAll};save();render()">👥 ${showAll?'Showing all patients':'Only scheduled'}</span>`;
   h+=`<span style="flex:1"></span><button class="p" onclick="UI.talkOpen=!UI.talkOpen;render()">🎤 Talk through changes</button> ${isPhone()?'':'<button onclick="sendToPhone()">📲 Send to phone</button>'} ${w.built?`<button onclick="if(confirm('Rebuild the whole week? Manual changes will be replaced.')){buildWeek().then(render)}">⚡ Rebuild week</button> <button onclick="exportICS()">📅 Add to Apple Calendar</button>`:''}</div>`;
-  h+=reviewPanel();h+=issuePanel(w);if(UI.talkOpen)h+=talkPanel();
-  h+=`<div class="layout"><div id="map"></div>${UI.selDay!=null?`<div class="side" id="side"></div>`:''}</div>${selBar()}<div class="board" id="board"></div>`;
+  h+=reviewPanel();if(!ph)h+=issuePanel(w);if(UI.talkOpen)h+=talkPanel();
+  if(ph)h+=`<div id="map"></div>${UI.selDay!=null?`<div class="sec" style="margin-top:14px">Move visits between days</div>${selBar()}<div class="board" id="board"></div>`:selBar()}`;
+  else h+=`<div class="layout"><div id="map"></div>${UI.selDay!=null?`<div class="side" id="side"></div>`:''}</div>${selBar()}<div class="board" id="board"></div>`;
   const un=w.visits.filter(v=>v.day==null);
   if(un.length)h+=`<div class="panel" style="margin-top:10px"><b>Didn't fit (${un.length})</b> <span class="m">${isPhone()?'tap ☑ Select several above, tick, then ⬇ Move here':'drag onto a day'}</span><div class="row" style="flex-wrap:wrap;margin-top:6px">${un.map(v=>`<div class="card drag" draggable="true" data-vid="${v.id}">${UI.selMode?`<input type="checkbox" style="width:auto;margin-right:6px" ${(UI.sel||[]).includes(v.id)?'checked':''} onclick="UI.sel=UI.sel||[];UI.sel=this.checked?UI.sel.concat('${v.id}'):UI.sel.filter(x=>x!=='${v.id}');render()">`:''}${esc(P(v.pid).name)}${prefPills(P(v.pid),v)}</div>`).join('')}</div></div>`;
   m.innerHTML=h;if(!UI.mtried){UI.mtried=true;ensureMatrix().then(ok=>{if(ok&&UI.tab==='week')render()})}drawMap();drawBoard();if(UI.selDay!=null)drawSide();wireDrag()}
@@ -1610,7 +1616,7 @@ function drawSide(){const w=W(),d=UI.selDay;const el=document.getElementById('si
     ${UI.editV===s.v.id?visitEditor(s.v,s.start,'side'):''}
     <div class="m">${esc(p.address)}</div><div class="m"><a href="${telLink(p)}">📞 ${esc(p.phone)}</a>${p.noText?' 📵':''}${(p.phones||[]).filter(x=>x.num).map(x=>` · <a href="tel:${x.num.replace(/[^\d+]/g,'')}">${esc(x.label||'Other')} ${esc(x.num)}</a>`).join('')}${p.notes?' · '+esc(p.notes):''}</div></div>`;prevP=p});
   if(i)h+=driveBox(prevP,home,'back home');
-  h+=`</div><div class="m" style="text-align:center">Drag to reorder · drag onto another day to move</div>${w.locked[d]?`<button style="width:100%;margin-top:6px" onclick="reoptimize(${d})">↺ Re-optimize this day</button>`:''}`;
+  h+=`</div><div class="m" style="text-align:center">${isPhone()?'Tap a time to change it':'Drag to reorder · drag onto another day to move'}</div>${w.locked[d]?`<button style="width:100%;margin-top:6px" onclick="reoptimize(${d})">↺ Re-optimize this day</button>`:''}`;
   el.innerHTML=h}
 
 let dragVid=null;
@@ -2364,7 +2370,7 @@ function renderCalls(m){const w=W();if(!w.built){m.innerHTML=`<div class="callca
       <div style="font-size:20px;font-weight:800;color:#1f2a2e">${dateTxt} · ${m2t(cur.start)}</div><div style="font-size:15px;font-weight:600">${kindName(cur.v.kind)} · ${dur} min ${cur.v.pinned&&isBooked(cur.v)?'· 📌 booked':''}</div></div>
     <div class="m">${esc(p.address)}</div>${p.notes?`<div class="m" style="white-space:pre-line">📝 ${esc(p.notes)}</div>`:''}
     ${nums.map((x,k)=>`<div style="margin-top:8px;padding:8px;border-radius:10px;border:1px solid #dde4e6;${k===0?'background:#f3faf6':''}"><div style="font-weight:700;font-size:14px">${x.contact?`👥 Contact · ${esc(x.who)}`:'🙂 Patient'} <span class="m" style="font-weight:400">${esc(x.num)}${x.noText?' · 📵 no texting':''}</span></div>
-      <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">${x.noText?`<button style="padding:2px 8px;font-size:12px" onclick="setPhone('${p.id}',${x.idx},{noText:false})">↩ Texting works</button>`:`<button style="padding:2px 8px;font-size:12px" title="Tap if texts don't go through to this number (e.g. a landline)" onclick="setPhone('${p.id}',${x.idx},{noText:true})">📵 Texting doesn't work</button>`}<button style="padding:2px 8px;font-size:12px" onclick="UI.phEdit=UI.phEdit==='${p.id}:${x.idx}'?null:'${p.id}:${x.idx}';render()">✏️ Who / notes</button></div>
+      <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">${x.noText?`<span class="pill" style="background:#fde8e8;color:#9a3b2b;margin:0;padding:4px 8px;font-size:12px">📵 Can't text this number</span><button style="padding:2px 8px;font-size:12px" onclick="setPhone('${p.id}',${x.idx},{noText:false})">↩ Texting works after all</button>`:`<button style="padding:2px 8px;font-size:12px" title="Tap if texts don't go through to this number (e.g. a landline)" onclick="setPhone('${p.id}',${x.idx},{noText:true})">Mark as can't text</button>`}<button style="padding:2px 8px;font-size:12px" onclick="UI.phEdit=UI.phEdit==='${p.id}:${x.idx}'?null:'${p.id}:${x.idx}';render()">✏️ Who / notes</button></div>
       ${x.note?`<div class="m" style="margin-top:3px;white-space:pre-line">📝 ${esc(x.note)}</div>`:''}
       ${UI.phEdit===p.id+':'+x.idx?`<div style="margin-top:6px;padding:8px;background:#fffbea;border:1px solid #f0d58a;border-radius:8px"><label style="margin-top:0">Whose number is this?</label><input id="phWho" value="${esc(x.idx===-1?(p.phoneWho||'Patient'):(x.who==='Other'?'':x.who))}" placeholder="e.g. Patient, Husband Joe, Daughter Amy, Neighbor">
         <label>Notes about this number</label><textarea id="phNote" rows="2" placeholder="e.g. works days, call after 5; prefers texts">${esc(x.note)}</textarea>
@@ -2389,11 +2395,15 @@ const TXT_DEFAULTS=[
   {id:'follow',name:'Follow-up (no answer yet)',to:'patient',text:"Hello (first name), this is (my name), physical therapist from (agency), following up on my earlier message. I would like to come (when) between (time window). If you could please call me back or text me back to confirm, I would appreciate it. Thank you!"},
   {id:'sched_c',name:'Scheduling (family contact)',to:'contact',text:"Hello, my name is (my name), physical therapist from (agency). I'm trying to schedule with your (relation), (first name), for physical therapy (when) between (time window). If you could please call me back or text me back to confirm, I would appreciate it. Thank you!"},
   {id:'follow_c',name:'Follow-up (family contact)',to:'contact',text:"Hello, this is (my name), physical therapist from (agency), following up. I'm trying to schedule with your (relation), (first name), for physical therapy (when) between (time window). If you could please call me back or text me back to confirm, I would appreciate it. Thank you!"},
-  {id:'omw',name:'On my way',to:'any',text:"Hi, it's (my name), (first name)'s physical therapist. I'm on my way and should be there around (time)."}];
+  {id:'omw',name:'On my way',to:'patient',text:"Hi (first name), it's (my name), your physical therapist from (agency). I'm on my way and should be there around (time)."},
+  {id:'omw_c',name:'On my way (family contact)',to:'contact',text:"Hi, it's (my name), (first name)'s physical therapist from (agency). I'm on my way and should be there around (time)."}];
+const OMW_OLD="Hi, it's (my name), (first name)'s physical therapist. I'm on my way and should be there around (time).";
 function textList(){const L=S.settings.texts;
   // first version of the messages (Nov 29) → swap to her real scheduling messages, keeping anything she wrote herself
   if(L&&!S.settings.textsV2){const mine=L.filter(t=>!TXT_V1_IDS.includes(t.id));const omw=L.find(t=>t.id==='omw');S.settings.texts=JSON.parse(JSON.stringify(TXT_DEFAULTS)).map(t=>t.id==='omw'&&omw?omw:t).concat(mine);S.settings.textsV2=true;save()}
-  if(!S.settings.texts){S.settings.texts=JSON.parse(JSON.stringify(TXT_DEFAULTS));S.settings.textsV2=true}return S.settings.texts}
+  if(!S.settings.texts){S.settings.texts=JSON.parse(JSON.stringify(TXT_DEFAULTS));S.settings.textsV2=true}
+  if(!S.settings.textsV3){const T=S.settings.texts;const o=T.find(t=>t.id==='omw');if(o){if(o.text.trim()===OMW_OLD)o.text=TXT_DEFAULTS[4].text;o.to='patient'}if(!T.some(t=>t.id==='omw_c')){const i=T.findIndex(t=>t.id==='omw');T.splice(i<0?T.length:i+1,0,JSON.parse(JSON.stringify(TXT_DEFAULTS[5])))}S.settings.textsV3=true;save()}
+  return S.settings.texts}
 const RELATIONS=['husband','wife','daughter','son','mother','mom','father','dad','sister','brother','granddaughter','grandson','niece','nephew','aunt','uncle','partner','friend','caregiver','neighbor','daughter-in-law','son-in-law'];
 function setPhone(pid,idx,o){const p=P(pid);if(!p)return;if(idx===-1){if(o.noText!=null)p.noText=o.noText;if(o.who!=null)p.phoneWho=/^\s*patient\s*$/i.test(o.who)?'':o.who.trim();if(o.note!=null)p.phoneNote=o.note.trim()}
   else{const x=(p.phones||[])[idx];if(!x)return;if(o.noText!=null)x.noText=o.noText;if(o.who!=null)x.label=o.who.trim();if(o.note!=null)x.note=o.note.trim()}save();if(o.noText!=null)toast(o.noText?'Texting turned off for this number':'Texting turned back on ✓');render()}
@@ -2442,7 +2452,7 @@ function unconfirm(vid){const w=W();const v=w.visits.find(x=>x.id===vid);if(!v)r
   UI.callPick=vid;save();render();toast(`${p?p.name:'Visit'} is back to "to call" ✓`)}
 function renderReroute(m){const R=UI.reroute;const w=W();const v=w.visits.find(x=>x.id===R.vid);const p=P(v.pid);const opts=rerouteOptions(R.vid,R.pref);
   const cur=v.day!=null?simulate(v.day,dayVisits(v.day,w),w).stops.find(s=>s.v===v):null;
-  let h=`<div class="callcard"><div class="panel"><h2 style="margin:0">${esc(p.name)} can't do ${cur?DAYS[v.day]+' '+m2t(cur.start):'that time'}</h2>
+  let h=`<div class="callcard"><button class="big" style="margin:0 0 8px;background:#1f2a2e;color:#fff;font-size:16px" onclick="UI.reroute=null;UI.selMode=false;UI.sel=[];render()">‹ Back to calls</button><div class="panel"><h2 style="margin:0">${esc(p.name)} can't do ${cur?DAYS[v.day]+' '+m2t(cur.start):'that time'}</h2>
   <div class="sec">When can they do?</div><div class="seg">${[['any','Any other time'],['am','Morning'],['pm','Afternoon'],['notday','Not '+(v.day!=null?DAYS[v.day]:'that day')]].map(([k,t])=>`<button class="${R.pref===k?'on':''}" onclick="UI.reroute.pref='${k}';render()">${t}</button>`).join('')}</div>
   <div class="sec">Best options (fewest extra miles)</div>`;
   if(!opts.length)h+=`<p class="m">No open slot fits. Try another choice, or drag them on the Week screen.</p>`;
@@ -2476,7 +2486,7 @@ function renderRoute(m){const w=W();if(UI.routeDay==null||UI.routeWeek!==S.curWe
       ${isNext||UI.routeOpen===v.id?`<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">
         <a class="big g" style="flex:1;margin:0;background:var(--green);color:#fff" href="${mapsLink(p.address)}">🧭 Directions</a>
         <button class="big" style="flex:1;margin:0;background:var(--blue);color:#fff" onclick="UI.omw=UI.omw==='${v.id}'?null:'${v.id}';render()">💬 On my way</button></div>
-        ${UI.omw===v.id?`<div style="margin-top:6px"><div class="m">Send "on my way" to:</div>${nums.filter(x=>!x.noText).map(x=>`<a class="big" style="margin:4px 0 0;font-size:15px;background:#eef5f8;color:#1f2a2e;border:1px solid #cfe0e8" href="${esc(smsHref(x.num,textFill((textList().find(t=>t.id==='omw')||TXT_DEFAULTS[4]).text,p,{d,v,start:s.start},x)))}">💬 ${x.contact?'👥 '+esc(x.who):'🙂 Patient'} · ${esc(x.num)}</a>`).join('')||'<div class="m">No number that can text.</div>'}<div class="help">Opens Messages. Nothing sends until you press send.</div></div>`:''}
+        ${UI.omw===v.id?`<div style="margin-top:6px"><div class="m">Send "on my way" to:</div>${nums.filter(x=>!x.noText).map(x=>`<a class="big" style="margin:4px 0 0;font-size:15px;background:#eef5f8;color:#1f2a2e;border:1px solid #cfe0e8" href="${esc(smsHref(x.num,textFill((textList().find(t=>t.id===(x.contact?'omw_c':'omw'))||TXT_DEFAULTS[x.contact?5:4]).text,p,{d,v,start:s.start},x)))}">💬 ${x.contact?'👥 '+esc(x.who):'🙂 Patient'} · ${esc(x.num)}</a>`).join('')||'<div class="m">No number that can text.</div>'}<div class="help">Opens Messages. Nothing sends until you press send.</div></div>`:''}
         <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${nums.map(x=>`<a class="big" style="flex:1;margin:0;font-size:14px;background:#e6ecee;color:#1f2a2e" href="tel:${x.num.replace(/[^\d+]/g,'')}">📞 ${x.contact?esc(x.who):'Patient'}</a>`).join('')}</div>
         <button class="big ${isDone?'':'g'}" style="margin-top:6px" onclick="routeDone('${v.id}',${!isDone})">${isDone?'↩ Not done yet':'✓ Done here, next patient'}</button>`
       :`<button style="margin-top:4px;font-size:13px" onclick="UI.routeOpen='${v.id}';UI.omw=null;render()">Open</button>`}</div>`});
